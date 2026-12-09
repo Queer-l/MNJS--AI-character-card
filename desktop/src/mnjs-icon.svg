@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">MNJS</title>
+  <defs>
+    <linearGradient id="tile" x1="72" y1="36" x2="417" y2="484" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#28382E"/>
+      <stop offset="1" stop-color="#171B19"/>
+    </linearGradient>
+    <linearGradient id="bubble" x1="108" y1="152" x2="349" y2="369" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E4F6B7"/>
+      <stop offset="1" stop-color="#BFE486"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="113" fill="url(#tile)"/>
+  <rect x="18" y="18" width="476" height="476" rx="111" fill="none" stroke="#61714F" stroke-opacity=".64" stroke-width="4"/>
+  <path d="M174 120c9-10 22-16 38-16h139c33 0 59 26 59 59v99c0 25-13 45-34 54" fill="none" stroke="#87A971" stroke-width="18" stroke-linecap="round"/>
+  <path d="M153 156h151c33 0 60 27 60 60v79c0 33-27 60-60 60H187l-42 44c-7 7-18 2-18-7v-42c-21-10-35-31-35-55v-79c0-33 27-60 61-60Z" fill="url(#bubble)"/>
+  <path d="M157 289v-66a6 6 0 0 1 10-5l61 47 61-47a6 6 0 0 1 10 5v66" fill="none" stroke="#213025" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

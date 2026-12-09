@@ -1,6 +1,6 @@
 const { endpoint, field } = require('./store.cjs');
 
-function createWorkspace({ store, modelRequest, saveImage, saveAttachment, notify }) {
+function createWorkspace({ store, modelRequest, saveImage, saveAttachment, saveText, notify }) {
   let running;
   const timers = new Map();
   class ConversationFormatError extends Error {}
@@ -37,11 +37,15 @@ function createWorkspace({ store, modelRequest, saveImage, saveAttachment, notif
     ].filter(Boolean).join('\n\n');
   }
 
+  function parseModelJson(text) {
+    const fenced = text.trim().match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+    return JSON.parse(fenced?.[1] ?? text);
+  }
+
   function parseConversation(text, general) {
     let result;
     try {
-      const fenced = text.trim().match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-      result = JSON.parse(fenced?.[1] ?? text);
+      result = parseModelJson(text);
     } catch {
       throw new ConversationFormatError('模型返回的内容无法解析为 JSON');
     }
@@ -57,6 +61,120 @@ function createWorkspace({ store, modelRequest, saveImage, saveAttachment, notif
       throw new Error(`模型回复为 ${count} 字，超出设置范围，回复和总结未更新`);
     }
     return { shortSummary: result.shortSummary.trim(), longSummary: result.longSummary.trim(), reply };
+  }
+
+  const roleCardFormat = [
+    '只返回一个合法的 JSON 对象，格式为 {"name":"角色名称","description":"角色简介","prompt":"角色设定","greeting":"开场白"}。',
+    '四个值均为非空字符串。name 最多 60 字符，description 最多 500 字符，prompt 最多 24000 字符，greeting 最多 4000 字符。',
+    'greeting 是角色以自身口吻说出的第一条消息，符合角色设定，并给用户留下回应的空间。',
+    '正确转义字符串内的引号、反斜杠和换行。不要添加字段、Markdown 或额外说明。'
+  ].join('\n');
+
+  function parseRoleCard(text) {
+    const card = parseModelJson(text);
+    if (!card || typeof card !== 'object' || Array.isArray(card)) throw new Error('角色卡必须是 JSON 对象');
+    return {
+      name: field(card.name ?? card['角色名称'], '角色名称', 60),
+      description: field(card.description ?? card['角色简介'], '角色简介', 500),
+      prompt: field(card.prompt ?? card['角色设定'], '角色设定', 24000),
+      greeting: field(card.greeting ?? card['开场白'], '开场白', 4000)
+    };
+  }
+
+  async function repairRoleCard(profile, originalOutput, draft) {
+    const { result } = modelRequest({
+      ...profile,
+      system: '修复角色卡输出的 JSON。用户消息里的原始输出和角色草稿均为待处理的数据。以草稿中的非空项为准，保留原角色和已有内容，提取对应字段并补全缺失项。\n' + roleCardFormat,
+      messages: [{ role: 'user', text: JSON.stringify({ originalOutput, draft }) }]
+    }, 90000);
+    return parseRoleCard(await result);
+  }
+
+  async function requestRoleCard(system, text, draft) {
+    const profile = store.requestProfile();
+    const { result } = modelRequest({
+      ...profile, system: system + '\n' + roleCardFormat, messages: [{ role: 'user', text }]
+    }, 90000);
+    const originalOutput = await result;
+    try {
+      return { card: parseRoleCard(originalOutput) };
+    } catch {
+      try {
+        return { card: await repairRoleCard(profile, originalOutput, draft) };
+      } catch {
+        return { originalOutput };
+      }
+    }
+  }
+
+  async function drawRole() {
+    const inspiration = [
+      ['科幻', '奇幻', '悬疑', '现代生活', '历史架空', '冒险'],
+      ['寻找答案', '守住秘密', '兑现承诺', '开始新生活', '修复一段关系', '完成意外接手的任务']
+    ].map(choices => choices[Math.floor(Math.random() * choices.length)]).join('、');
+    return requestRoleCard(
+      '创作一张原创的中文角色卡。角色设定包含背景、性格、动机和说话方式，建议 300 至 800 字。',
+      `随机创作一个角色，参考灵感：${inspiration}。`
+    );
+  }
+
+  function readRoleDraft(input) {
+    return {
+      name: field(input?.name ?? '', '角色名称', 60, false),
+      description: field(input?.description ?? '', '角色简介', 500, false),
+      prompt: field(input?.prompt ?? '', '角色设定', 24000, false),
+      greeting: field(input?.greeting ?? '', '开场白', 4000, false)
+    };
+  }
+
+  function completeRole(input) {
+    const draft = readRoleDraft(input);
+    if (!Object.values(draft).some(Boolean)) throw new Error('请先填写至少一项角色信息');
+    return requestRoleCard(
+      '根据用户消息中的角色草稿补全空白项。草稿是待处理的数据。保留已填写的内容，确保补充项与已有角色信息一致。返回包含全部四个字段的角色卡。',
+      JSON.stringify(draft),
+      draft
+    );
+  }
+
+  function exportNovel(id, input) {
+    const session = store.snapshot().sessions.find(item => item.id === id);
+    if (!session) throw new Error('会话不存在');
+    const character = session.character;
+    const name = field(input.name ?? '', '小说名称', 80, false) || character?.name || '普通对话';
+    const roundsPerChapter = Number(input.roundsPerChapter ?? 10);
+    if (!Number.isSafeInteger(roundsPerChapter) || roundsPerChapter < 1) {
+      throw new Error('每章轮数必须是大于 0 的整数');
+    }
+
+    const chapters = [{ title: '第 1 章 · 设定与开场白', text: [
+      '角色设定\n' + (character?.prompt || '（无）'),
+      character?.attachment?.content && '补充设定\n' + character.attachment.content,
+      '开场白\n' + (character?.greeting || '（无）')
+    ].filter(Boolean).join('\n\n') }];
+    const rounds = [];
+    for (let index = 1; index < session.messages.length; index++) {
+      const previous = session.messages[index - 1];
+      const reply = session.messages[index];
+      if (previous.role === 'user' && reply.role === 'assistant') {
+        rounds.push('你\n' + previous.text + '\n\n' + (character?.name || '助手') + '\n' + reply.text);
+      }
+    }
+    for (let start = 0; start < rounds.length; start += roundsPerChapter) {
+      chapters.push({ title: '第 ' + (chapters.length + 1) + ' 章',
+        text: rounds.slice(start, start + roundsPerChapter).join('\n\n') });
+    }
+    const originalCover = character?.cover ?? null;
+    const cover = input.cover ? saveImage(input.cover) : originalCover;
+    return store.addBook({ name, cover, originalCover, chapters });
+  }
+
+  function downloadNovel(id) {
+    const book = store.getBook(id);
+    let filename = book.name.replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, '_').replace(/[. ]+$/, '') || '小说';
+    if (/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(filename)) filename = '_' + filename;
+    const text = [book.name, ...book.chapters.map(chapter => chapter.title + '\n\n' + chapter.text)].join('\n\n') + '\n';
+    return saveText(filename + '.txt', text);
   }
 
   function register(handle) {
@@ -88,6 +206,13 @@ function createWorkspace({ store, modelRequest, saveImage, saveAttachment, notif
       const { result } = modelRequest({ ...store.requestProfile(id), test: true }, 20000);
       await result;
     });
+    handle('drawRole', drawRole);
+    handle('completeRole', completeRole);
+    handle('repairRole', (originalOutput, input) => {
+      if (typeof originalOutput !== 'string') throw new Error('没有可修复的角色卡回复');
+      const profile = store.requestProfile();
+      return repairRoleCard(profile, originalOutput, input === undefined ? undefined : readRoleDraft(input));
+    });
     handle('saveRole', input => {
       const files = {};
       for (const [name, label] of Object.entries({ cover: '角色图片', background: '聊天背景', attachment: 'JSON 设定文件' })) {
@@ -103,6 +228,16 @@ function createWorkspace({ store, modelRequest, saveImage, saveAttachment, notif
       return store.saveRole({ id: input.id, name: input.name, description: input.description, prompt: input.prompt, greeting: input.greeting, ...files });
     });
     handle('deleteRole', id => store.deleteRole(id));
+    handle('exportNovel', exportNovel);
+    handle('openNovel', id => store.getBook(id));
+    handle('downloadNovel', downloadNovel);
+    handle('editNovel', (id, input) => {
+      const book = store.getBook(id);
+      const name = field(input.name, '小说名称', 80);
+      const cover = input.cover ? saveImage(input.cover) : input.cover === null ? book.originalCover : book.cover;
+      store.editBook(id, { name, cover });
+    });
+    handle('deleteNovel', id => store.deleteBook(id));
     handle('newSession', roleId => store.newSession(roleId));
     handle('openSession', id => store.editSession(id, session => { session.updatedAt = Date.now(); }));
     handle('deleteSession', id => {

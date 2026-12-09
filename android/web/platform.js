@@ -61,7 +61,27 @@
   }
 
   let listener;
-  const workspace = createWorkspace({ store, modelRequest, saveImage, saveAttachment, notify: update => listener?.(update) });
+  const workspace = createWorkspace({
+    store, modelRequest, saveImage, saveAttachment,
+    saveText: (filename, text) => new Promise((resolve, reject) => {
+      if (window.dzmmNovelSaved) {
+        reject(new Error('已有小说正在保存'));
+        return;
+      }
+      window.dzmmNovelSaved = (saved, error) => {
+        delete window.dzmmNovelSaved;
+        if (error) reject(new Error(error));
+        else resolve(saved);
+      };
+      try {
+        native.saveNovelText(filename, text);
+      } catch (error) {
+        delete window.dzmmNovelSaved;
+        reject(error);
+      }
+    }),
+    notify: update => listener?.(update)
+  });
   const actions = {
     roleImageAccept: 'image/png,image/jpeg,image/webp,image/heic,image/heif',
     roleImageUrl: key => '/role-images/' + encodeURIComponent(key),

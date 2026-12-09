@@ -6,14 +6,17 @@ const statusButton = document.querySelector('#model-status');
 const formats = { chat: 'OpenAI 兼容', responses: 'OpenAI Responses', anthropic: 'Anthropic' };
 const contextLabels = { shortSummary: '短期总结', longSummary: '长期总结', prePrompt: '前置提示词' };
 const bubbleLabels = { classic: '经典', rounded: '圆角', outline: '描边', plain: '纯文本' };
-let data = { roles: [], sessions: [], profiles: [], activeId: null };
+let data = { roles: [], sessions: [], profiles: [], books: [], activeId: null };
 let page = 'roles';
+let readingBook;
+let chapterIndex = 0;
 let roleId = null;
 let sessionId = null;
 let generation = null;
 let stateVersion = 0;
 let noticeTimer;
 const tests = new Map();
+const invalidRoleReplies = new WeakMap();
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
 const imageAccept = desktop.roleImageAccept ?? '.png,.jpg,.jpeg';
 const roleFiles = [
@@ -59,11 +62,13 @@ function render() {
   const active = activeProfile();
   statusButton.innerHTML = `<span class="signal ${active ? 'connected' : ''}"></span><span><strong>${escape(active?.name ?? '离线模式')}</strong><small>${active ? '当前模型配置' : '配置模型以开始生成'}</small></span><span class="arrow">›</span>`;
   for (const button of document.querySelectorAll('.nav-item')) {
-    if (button.dataset.page === page || (page === 'role' && button.dataset.page === 'roles')) button.setAttribute('aria-current', 'page');
+    if (button.dataset.page === page || (page === 'role' && button.dataset.page === 'roles') ||
+        (page === 'novel' && button.dataset.page === 'shelf')) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   }
   view.dataset.view = page;
-  view.innerHTML = ({ roles: rolesPage, role: rolePage, recent: recentPage, chat: chatPage, mine: minePage })[page]();
+  view.innerHTML = ({ roles: rolesPage, role: rolePage, recent: recentPage, chat: chatPage,
+    shelf: shelfPage, novel: novelPage, mine: minePage })[page]();
   if (page === 'mine') view.querySelector('.profile-list').scrollTop = profileScroll;
   if (page === 'chat') scrollChat();
 }
@@ -149,7 +154,8 @@ function chatPage() {
       <header class="conversation-header"><div class="actions">
       ${character && data.roles.some(role => role.id === character.id) ? `<button data-action="role-open" data-id="${escape(character.id)}">‹ 角色</button>` : '<button data-page="recent">‹ 最近</button>'}
       ${portrait(character)}<div><h1>${escape(character?.name || '模型聊天')}</h1><p>${escape(active?.model ?? '离线模式')}</p></div></div>
-      <button data-action="session-delete" data-id="${session.id}">删除会话</button></header>
+      <div class="actions"><button data-action="novel-export" data-id="${escape(session.id)}">导出为小说</button>
+      <button data-action="session-delete" data-id="${escape(session.id)}">删除会话</button></div></header>
       <div class="context-actions" aria-label="对话设置">${Object.entries(contextLabels).map(([key, label]) => `<button data-action="context-edit" data-id="${key}">${label}</button>`).join('')}</div>
       <div class="message-stage">${roleImage(character?.background, 'chat-background')}<div class="messages" id="messages" data-assistant-bubble="${bubbleStyle(data.general?.assistantBubble)}" data-user-bubble="${bubbleStyle(data.general?.userBubble)}">${messages.map(message => `<article class="message ${message.role === 'user' ? 'user' : 'assistant'}"><small>${message.role === 'user' ? '你' : speaker}</small><div>${escape(message.text)}</div></article>`).join('')}
       ${pending ? `<article class="message assistant" role="status"><small>${speaker}</small><div>${pending.repairing ? '正在自动修复回复格式…' : '正在生成回复和总结…'}</div></article>` : ''}</div></div>
@@ -158,6 +164,34 @@ function chatPage() {
         <div class="composer-controls"><span>${!active ? '草稿保存在本地' : 'Enter 发送 · Shift + Enter 换行'}</span>
         ${generation ? '<button type="button" data-action="stop">停止生成</button>' : active ? '<button class="primary">发送</button>' : '<button type="button" data-page="mine">配置模型</button>'}</div>
       </form></section>`;
+}
+
+function shelfPage() {
+  return `<header class="page-header"><h1>书架</h1></header>
+    ${data.books.length ? `<div class="book-list">${data.books.map(book => `
+      <article class="book-row">
+        <div class="book-cover">${roleImage(book.cover, 'portrait-image') || `<span aria-hidden="true">${escape(Array.from(book.name)[0])}</span>`}</div>
+        <div class="book-info"><h2>${escape(book.name)}</h2><p class="muted">${book.chapterCount} 章</p>
+        <div class="actions">
+          <button data-action="novel-open" data-id="${escape(book.id)}">阅读</button>
+          <button data-action="novel-download" data-id="${escape(book.id)}">保存 TXT</button>
+          <button data-action="novel-edit" data-id="${escape(book.id)}">重命名 / 换封面</button>
+          <button class="danger" data-action="novel-delete" data-id="${escape(book.id)}">删除</button>
+        </div></div>
+      </article>`).join('')}</div>` : '<div class="empty">在对话页选择「导出为小说」，作品会出现在这里。</div>'}`;
+}
+
+function novelPage() {
+  const chapter = readingBook.chapters[chapterIndex];
+  return `<header class="page-header"><div class="actions"><button data-page="shelf">‹ 书架</button>
+    <h1>${escape(readingBook.name)}</h1></div>
+    <button data-action="novel-download" data-id="${escape(readingBook.id)}">保存 TXT</button></header>
+    <article class="book-reader"><nav class="actions" aria-label="章节">
+      <button data-action="novel-chapter" data-id="${chapterIndex - 1}" ${chapterIndex === 0 ? 'disabled' : ''}>上一章</button>
+      <label>章节 <select id="novel-chapter">${readingBook.chapters.map((item, index) =>
+        `<option value="${index}" ${index === chapterIndex ? 'selected' : ''}>${escape(item.title)}</option>`).join('')}</select></label>
+      <button data-action="novel-chapter" data-id="${chapterIndex + 1}" ${chapterIndex === readingBook.chapters.length - 1 ? 'disabled' : ''}>下一章</button>
+    </nav><h2>${escape(chapter.title)}</h2><div class="chapter-text">${escape(chapter.text)}</div></article>`;
 }
 
 function minePage() {
@@ -227,9 +261,55 @@ function contextEditor(key) {
   </form>`);
 }
 
+function novelEditor(id, editing = false) {
+  const item = editing ? data.books.find(book => book.id === id) : data.sessions.find(session => session.id === id);
+  if (!item) return;
+  const name = editing ? item.name : item.character?.name || '普通对话';
+  const cover = editing ? item.cover : item.character?.cover;
+  openDialog(`<form data-form="${editing ? 'novel-edit' : 'novel-export'}" data-id="${escape(id)}">
+    <h2>${editing ? '编辑小说' : '导出为小说'}</h2>
+    <label>小说名称<input name="name" value="${escape(name)}" maxlength="80" ${editing ? 'required' : ''}></label>
+    ${editing ? '' : '<label>每章轮数<input name="roundsPerChapter" type="number" min="1" step="1" value="10" required></label><p class="muted">首章收录角色设定与开场白。之后每轮包含一条用户消息和一条 AI 回复。</p>'}
+    ${cover ? `<div class="book-cover book-cover-preview">${roleImage(cover, 'portrait-image')}</div>` : ''}
+    <label>自定义封面<input name="cover" type="file" accept="${imageAccept}"></label>
+    ${editing ? '<label class="check"><input type="checkbox" name="resetCover">恢复默认封面</label>' : ''}
+    <div class="form-error" role="alert"></div>
+    <footer><button type="button" data-action="dialog-close">取消</button><button class="primary">${editing ? '保存' : '导出到书架'}</button></footer>
+  </form>`);
+}
+
+async function saveNovelForm(form, values) {
+  const file = form.elements.cover.files[0];
+  delete values.cover;
+  if (file) {
+    if (file.size > roleFiles[0].limit) throw new Error('封面最大支持 8 MB');
+    values.cover = { name: file.name, bytes: await file.arrayBuffer() };
+  } else if (form.elements.resetCover?.checked) {
+    values.cover = null;
+  }
+  const editing = form.dataset.form === 'novel-edit';
+  await call(editing ? 'editNovel' : 'exportNovel', values.id, values);
+  editor.close();
+  await refresh();
+  go('shelf');
+  flash(editing ? '小说已更新' : '小说已添加到书架');
+}
+
+function selectChapter(value) {
+  chapterIndex = Number(value);
+  render();
+  view.scrollTop = 0;
+  view.querySelector('#novel-chapter').focus();
+}
+
 function roleEditor(role = {}) {
+  const disabled = activeProfile() ? '' : 'disabled';
   openDialog(`<form data-form="role" data-id="${escape(role.id)}">
-    <h2>${role.id ? '编辑角色卡' : '创建角色卡'}</h2>
+    <div class="role-editor-heading"><h2>${role.id ? '编辑角色卡' : '创建角色卡'}</h2>
+    <div class="actions">${role.id ? '' : `<button type="button" data-action="role-draw" ${disabled}>AI 随机抽卡</button>`}
+    <button type="button" data-action="role-complete" ${disabled}>AI 补全</button>
+    <button type="button" data-action="role-repair" hidden>请求格式修复</button></div></div>
+    <p class="muted role-draw-status" role="status">${disabled ? '启用模型配置后可使用 AI 生成。' : ''}</p>
     <label>角色名称<input name="name" value="${escape(role.name)}" maxlength="60" required></label>
     <label>角色简介<textarea name="description" rows="2" maxlength="500">${escape(role.description)}</textarea></label>
     <label>角色设定<textarea name="prompt" rows="5" maxlength="24000" required>${escape(role.prompt)}</textarea></label>
@@ -240,6 +320,61 @@ function roleEditor(role = {}) {
     <div class="form-error" role="alert"></div>
     <footer><button type="button" data-action="dialog-close">取消</button><button class="primary">保存角色卡</button></footer>
   </form>`);
+  editor.querySelector('[name="name"]').focus();
+}
+
+async function generateRoleForm(button, action) {
+  const form = button.form;
+  const status = form.querySelector('.role-draw-status');
+  const save = form.querySelector('button.primary');
+  const buttons = form.querySelectorAll('.role-editor-heading button');
+  const repairButton = form.querySelector('[data-action="role-repair"]');
+  const fields = ['name', 'description', 'prompt', 'greeting'].map(name => form.elements[name]);
+  const repair = action === 'repairRole';
+  const previous = invalidRoleReplies.get(form);
+  if (save.disabled || (repair && !previous)) return;
+  const completing = action === 'completeRole' || (repair && previous.completing);
+  const draft = completing ? Object.fromEntries(fields.map(field => [field.name, field.value])) : undefined;
+  if (action === 'completeRole' && !fields.some(field => field.value.trim())) {
+    status.textContent = '请先填写至少一项角色信息。';
+    return;
+  }
+  if (completing && fields.every(field => field.value.trim())) {
+    status.textContent = '四栏都已填写，无需补全。';
+    return;
+  }
+  if (!repair) {
+    invalidRoleReplies.delete(form);
+    repairButton.hidden = true;
+  }
+  for (const control of buttons) control.disabled = true;
+  save.disabled = true;
+  for (const field of fields) field.readOnly = true;
+  status.textContent = repair ? '正在修复角色卡 JSON…' : completing ? '正在补全角色卡…' : '正在生成角色卡…';
+  try {
+    const result = repair
+      ? { card: await call('repairRole', previous.originalOutput, draft) }
+      : await call(action, draft);
+    if (!editor.open || !editor.contains(form)) return;
+    if (!result.card) {
+      invalidRoleReplies.set(form, { originalOutput: result.originalOutput, completing });
+      repairButton.hidden = false;
+      status.textContent = '自动修复未成功，可以请求修复本次回复。';
+      return;
+    }
+    invalidRoleReplies.delete(form);
+    repairButton.hidden = true;
+    for (const field of fields) {
+      if (!completing || !field.value.trim()) field.value = result.card[field.name];
+    }
+    status.textContent = completing ? '已补全空白栏，可以修改后保存。' : '已填入名称、简介、设定和开场白，可以修改后保存。';
+  } catch (error) {
+    status.textContent = `${repair ? '格式修复失败' : completing ? '补全失败' : '抽卡失败'}：${error.message}`;
+  } finally {
+    for (const field of fields) field.readOnly = false;
+    for (const control of buttons) control.disabled = false;
+    save.disabled = false;
+  }
 }
 
 async function saveRoleForm(form, values) {
@@ -320,6 +455,9 @@ const actions = {
   'general-edit': generalEditor,
   'context-edit': contextEditor,
   'role-new': () => roleEditor(),
+  'role-draw': (_id, button) => generateRoleForm(button, 'drawRole'),
+  'role-complete': (_id, button) => generateRoleForm(button, 'completeRole'),
+  'role-repair': (_id, button) => generateRoleForm(button, 'repairRole'),
   'role-open': id => { roleId = id; go('role'); },
   'role-edit': id => roleEditor(data.roles.find(role => role.id === id)),
   'role-delete': id => {
@@ -364,6 +502,33 @@ const actions = {
     go('chat');
   },
   'session-delete': id => confirmDelete('这段会话及其草稿将从本机删除。', 'session-remove', id),
+  'novel-export': id => novelEditor(id),
+  'novel-open': async (id, button) => {
+    const book = await call('openNovel', id);
+    if (page !== 'shelf' || !button.isConnected) return;
+    readingBook = book;
+    chapterIndex = 0;
+    go('novel');
+    view.scrollTop = 0;
+  },
+  'novel-chapter': selectChapter,
+  'novel-download': async (id, button) => {
+    button.disabled = true;
+    try { if (await call('downloadNovel', id)) flash('TXT 已保存'); }
+    finally { button.disabled = false; }
+  },
+  'novel-edit': id => novelEditor(id, true),
+  'novel-delete': id => {
+    const book = data.books.find(item => item.id === id);
+    if (book) confirmDelete(`从书架删除「${book.name}」？`, 'novel-remove', id);
+  },
+  'novel-remove': async (id, button) => {
+    button.disabled = true;
+    try {
+      await mutate('deleteNovel', id);
+      flash('小说已删除');
+    } finally { button.disabled = false; }
+  },
   'session-remove': async id => {
     const character = data.sessions.find(session => session.id === id)?.character;
     await mutate('deleteSession', id);
@@ -429,6 +594,8 @@ editor.addEventListener('submit', async event => {
   try {
     if (form.dataset.form === 'role') {
       await saveRoleForm(form, values);
+    } else if (form.dataset.form === 'novel-edit' || form.dataset.form === 'novel-export') {
+      await saveNovelForm(form, values);
     } else if (form.dataset.form === 'general') {
       await mutate('saveGeneral', values);
       flash('通用设置已保存');
@@ -445,6 +612,10 @@ editor.addEventListener('submit', async event => {
   } finally {
     save.disabled = false;
   }
+});
+
+view.addEventListener('change', event => {
+  if (event.target.id === 'novel-chapter') selectChapter(event.target.value);
 });
 
 view.addEventListener('input', event => {
@@ -499,6 +670,8 @@ window.backInWorkspace = () => {
     const character = data.sessions.find(session => session.id === sessionId)?.character;
     roleId = character?.id ?? null;
     go(data.roles.some(role => role.id === roleId) ? 'role' : 'recent');
+  } else if (page === 'novel') {
+    go('shelf');
   } else if (page !== 'roles') {
     go('roles');
   } else {

@@ -53,6 +53,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   let data = saved === null ? { profiles: [], activeId: null, sessions: [] } : JSON.parse(saved);
   data.roles ??= [];
   data.deletedRoleSources ??= [];
+  data.books ??= [];
   data.general = { ...defaultGeneral, ...data.general };
 
   function update(change) {
@@ -72,6 +73,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   function snapshot() {
     return {
       ...data,
+      books: data.books.map(({ chapters, ...book }) => ({ ...book, chapterCount: chapters.length })),
       profiles: data.profiles.map(({ secret, ...profile }) => ({ ...profile, hasApiKey: Boolean(secret) }))
     };
   }
@@ -188,9 +190,31 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     });
   }
 
+  function getBook(id) {
+    const book = data.books.find(item => item.id === id);
+    if (!book) throw new Error('小说不存在');
+    return book;
+  }
+
+  function addBook(book) {
+    const id = randomUUID();
+    update(next => { next.books.unshift({ ...book, id }); });
+    return id;
+  }
+
+  function editBook(id, metadata) {
+    getBook(id);
+    update(next => { Object.assign(next.books.find(book => book.id === id), metadata); });
+  }
+
+  function deleteBook(id) {
+    getBook(id);
+    update(next => { next.books = next.books.filter(book => book.id !== id); });
+  }
+
   return {
     snapshot, update, getProfile, saveProfile, requestProfile, saveGeneral,
-    saveContext, getRole, saveRole, deleteRole, newSession, editSession
+    saveContext, getRole, saveRole, deleteRole, newSession, editSession, getBook, addBook, editBook, deleteBook
   };
 }
 

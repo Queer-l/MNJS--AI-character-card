@@ -2,7 +2,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const actions = [
   'load', 'endpoint', 'saveProfile', 'activateProfile', 'deleteProfile', 'testProfile',
-  'saveGeneral', 'saveContext', 'saveRole', 'deleteRole', 'newSession', 'openSession', 'deleteSession', 'draft', 'send', 'stop'
+  'exportNovel', 'openNovel', 'downloadNovel', 'editNovel', 'deleteNovel',
+  'saveGeneral', 'saveContext', 'drawRole', 'completeRole', 'repairRole', 'saveRole', 'deleteRole', 'newSession', 'openSession', 'deleteSession', 'draft', 'send', 'stop'
 ];
 
 contextBridge.exposeInMainWorld('desk', {

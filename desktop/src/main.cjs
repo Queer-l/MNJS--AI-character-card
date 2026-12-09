@@ -59,6 +59,16 @@ function saveAttachment(file) {
   return { name: field(file.name, 'JSON 文件名', 255), content };
 }
 
+async function saveText(filename, text) {
+  const result = await dialog.showSaveDialog(window, {
+    defaultPath: filename,
+    filters: [{ name: '文本文档', extensions: ['txt'] }]
+  });
+  if (result.canceled) return false;
+  await fs.promises.writeFile(result.filePath, text, 'utf8');
+  return true;
+}
+
 function serveRoleImage(request) {
   const url = new URL(request.url);
   const key = url.pathname.slice(1);
@@ -137,10 +147,11 @@ if (!app.requestSingleInstanceLock()) {
     protocol.handle('role-image', serveRoleImage);
     const store = createStore(path.join(directory, 'workspace.json'), safeStorage);
     importBundledRoles(store, assetDirectory);
-    workspace = createWorkspace({ store, modelRequest, saveImage, saveAttachment, notify });
+    workspace = createWorkspace({ store, modelRequest, saveImage, saveAttachment, saveText, notify });
     workspace.register(handle);
     window = new BrowserWindow({
       title: 'MNJS（模拟角色）',
+      icon: path.join(__dirname, 'mnjs-icon.png'),
       width: 1220, height: 830, minWidth: 740, minHeight: 560,
       backgroundColor: '#16191a',
       webPreferences: {

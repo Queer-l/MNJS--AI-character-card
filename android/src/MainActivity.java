@@ -15,15 +15,18 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 
 public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String PAGE = "https://" + HOST + "/index.html";
     private static final int PICK_FILE = 1;
+    private static final int SAVE_NOVEL = 2;
     private WebView web;
     private NativeBridge bridge;
     private ValueCallback<Uri[]> chooser;
+    private String novelText;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -64,6 +67,7 @@ public final class MainActivity extends Activity {
                             case "/index.html" -> "text/html";
                             case "/style.css", "/mobile.css" -> "text/css";
                             case "/ui.js", "/platform.js" -> "text/javascript";
+                            case "/mnjs-icon.svg" -> "image/svg+xml";
                             default -> null;
                         };
                         if (mime != null) {
@@ -117,12 +121,48 @@ public final class MainActivity extends Activity {
         return new WebResourceResponse(mime, charset, 200, "OK", Collections.singletonMap("Cache-Control", "no-store"), content);
     }
 
+    void saveNovelText(String filename, String text) {
+        if (novelText != null) return;
+        novelText = text;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_TITLE, filename);
+        try {
+            startActivityForResult(intent, SAVE_NOVEL);
+        } catch (android.content.ActivityNotFoundException error) {
+            novelText = null;
+            novelSaved(false, "没有可用的文件保存程序");
+        }
+    }
+
+    private void novelSaved(boolean saved, String error) {
+        web.evaluateJavascript("window.dzmmNovelSaved?.(" + saved + "," + Json.stringify(error) + ")", null);
+    }
+
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == PICK_FILE && chooser != null) {
             ValueCallback<Uri[]> callback = chooser;
             chooser = null;
             callback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
+        }
+        if (requestCode == SAVE_NOVEL && novelText != null) {
+            String text = novelText;
+            novelText = null;
+            Uri destination = data == null ? null : data.getData();
+            if (resultCode != RESULT_OK || destination == null) {
+                novelSaved(false, null);
+                return;
+            }
+            try (var output = getContentResolver().openOutputStream(destination, "wt")) {
+                if (output == null) throw new IOException();
+                output.write(text.getBytes(StandardCharsets.UTF_8));
+            } catch (IOException | SecurityException error) {
+                novelSaved(false, "无法保存 TXT 文件");
+                return;
+            }
+            novelSaved(true, null);
         }
     }
 

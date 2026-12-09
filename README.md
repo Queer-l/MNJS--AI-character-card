@@ -4,8 +4,8 @@ MNJS 是一款 AI 角色对话应用，支持创建和编辑角色卡、设置�
 
 ## 下载与安装
 
-- Android 12 或更新版本。下载并安装 APK，设备需使用新版 Android System WebView。[下载 Android APK](https://github.com/Queer-l/MNJS--AI-character-card/releases/download/v0.1.0/MNJS-android.apk)
-- Windows x64。解压 ZIP 后运行 `MNJS.exe`。使用模型功能需要安装 Java 17 或更新版本，并确保 `java` 在 `PATH` 中。[下载 Windows 便携包](https://github.com/Queer-l/MNJS--AI-character-card/releases/download/v0.1.0/MNJS-windows-x64.zip)
+- Android 12 或更新版本。下载并安装 APK，设备需使用新版 Android System WebView。[下载 Android APK](https://github.com/Queer-l/MNJS--AI-character-card/releases/latest/download/MNJS-android.apk)
+- Windows x64。解压 ZIP 后运行 `MNJS.exe`。使用模型功能需要安装 Java 17 或更新版本，并确保 `java` 在 `PATH` 中。[下载 Windows 便携包](https://github.com/Queer-l/MNJS--AI-character-card/releases/latest/download/MNJS-windows-x64.zip)
 
 其他版本见 [GitHub Releases](https://github.com/Queer-l/MNJS--AI-character-card/releases)。
 
@@ -14,6 +14,10 @@ MNJS 是一款 AI 角色对话应用，支持创建和编辑角色卡、设置�
 1. 打开「我的 → 模型配置」，填写接口地址、模型名称和 API Key。
 2. 点击「测试连接」，通过后点击「启用」。
 3. 公开发布包首次启动时角色列表为空。在「角色卡」创建角色，填写角色设定并点击「开始对话」。
+
+启用模型后，可以在创建角色卡时使用「AI 随机抽卡」，生成名称、简介、设定和开场白。「AI 补全」根据已填写的信息补齐空白栏。两项功能都支持 JSON 自动修复，修复失败时可手动重试。
+
+在对话页选择「导出为小说」即可把小说加入「书架」。首章收录设定与开场白，随后默认每 10 轮对话一章。书架支持分章阅读、修改书名和封面、删除和保存为 TXT。
 
 ## 本机数据
 

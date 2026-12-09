@@ -16,7 +16,7 @@ let html = read(source('src', 'index.html'));
 html = html.replace('img-src \'self\' role-image:', 'img-src \'self\'')
   .replace('<script src="ui.js"', '<link rel="stylesheet" href="mobile.css">\n  <script src="platform.js" defer></script>\n  <script src="ui.js"');
 write('web/index.html', html);
-for (const name of ['ui.js', 'style.css']) fs.copyFileSync(source('src', name), path.join(web, name));
+for (const name of ['ui.js', 'style.css', 'mnjs-icon.svg']) fs.copyFileSync(source('src', name), path.join(web, name));
 fs.copyFileSync(path.join(__dirname, 'web', 'mobile.css'), path.join(web, 'mobile.css'));
 
 const store = read(source('src', 'store.cjs'))

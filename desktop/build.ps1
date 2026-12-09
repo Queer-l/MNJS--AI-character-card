@@ -25,6 +25,7 @@ New-Item -ItemType Directory -Force -Path $classes | Out-Null
 try {
     Copy-Item -Path "$electron/*" -Destination $bundle -Recurse -Force
     Rename-Item -LiteralPath "$bundle/electron.exe" -NewName 'MNJS.exe'
+    & "$PSScriptRoot/set-exe-icon.ps1" -Executable "$bundle/MNJS.exe" -Icon "$PSScriptRoot/mnjs-icon.ico"
     Copy-Item -LiteralPath "$PSScriptRoot/src", "$PSScriptRoot/package.json" -Destination $application -Recurse
     $sources = @(Get-ChildItem -LiteralPath "$PSScriptRoot/engine" -Filter '*.java' | Select-Object -ExpandProperty FullName)
     & javac --release 17 -encoding UTF-8 -d $classes @sources

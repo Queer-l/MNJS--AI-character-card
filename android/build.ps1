@@ -49,7 +49,13 @@ try {
     $compiled = @(Get-ChildItem $classes -Recurse -Filter '*.class' | Select-Object -ExpandProperty FullName)
     Invoke-BuildStep "$toolsDir/d8.bat" (@('--min-api','31','--lib',$platform,'--output',$dex) + $compiled)
     $unsigned = Join-Path $stage 'unsigned.apk'
-    Invoke-BuildStep "$toolsDir/aapt2.exe" @('link','-I',$platform,'--manifest',"$PSScriptRoot/AndroidManifest.xml",'-o',$unsigned)
+    $iconResources = Join-Path $stage 'res/mipmap-xxxhdpi'
+    New-Item -ItemType Directory -Force -Path $iconResources | Out-Null
+    $icon = Join-Path $iconResources 'mnjs_icon.png'
+    Copy-Item -LiteralPath "$desktop/src/mnjs-icon.png" -Destination $icon
+    Invoke-BuildStep "$toolsDir/aapt2.exe" @('compile',$icon,'-o',$stage)
+    $compiledIcon = Join-Path $stage 'mipmap-xxxhdpi_mnjs_icon.png.flat'
+    Invoke-BuildStep "$toolsDir/aapt2.exe" @('link','-I',$platform,'--manifest',"$PSScriptRoot/AndroidManifest.xml",'-o',$unsigned,$compiledIcon)
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $archive = [System.IO.Compression.ZipFile]::Open($unsigned, 'Update')
     try {

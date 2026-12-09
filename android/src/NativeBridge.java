@@ -1,6 +1,5 @@
 package com.dzmm.workbench;
 
-import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.ImageDecoder;
 import android.security.keystore.KeyGenParameterSpec;
@@ -34,18 +33,24 @@ final class NativeBridge {
     private static final int MAX_IMAGE_EDGE = 2048;
     private final AtomicFile workspace;
     private final File images;
-    private final Context context;
+    private final MainActivity context;
     private final WebView web;
     private final ConcurrentHashMap<String, Request> requests = new ConcurrentHashMap<>();
     private final java.util.concurrent.ExecutorService workers = Executors.newCachedThreadPool();
     private final ScheduledExecutorService deadlines = Executors.newSingleThreadScheduledExecutor();
     private volatile boolean closed;
 
-    NativeBridge(Context context, WebView web, File images) {
+    NativeBridge(MainActivity context, WebView web, File images) {
         this.context = context;
         this.web = web;
         this.images = images;
         workspace = new AtomicFile(new File(context.getFilesDir(), "workspace.json"));
+    }
+
+    @JavascriptInterface public void saveNovelText(String filename, String text) {
+        context.runOnUiThread(() -> {
+            if (!closed) context.saveNovelText(filename, text);
+        });
     }
 
     @JavascriptInterface public String access(String action, String raw) {
