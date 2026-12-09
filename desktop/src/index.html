@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' role-image:; connect-src 'none'; object-src 'none'; base-uri 'none'">
+  <title>MNJS（模拟角色）</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="ui.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">✳</span><div><strong>MNJS</strong><small>模拟角色</small></div></div>
+    <nav aria-label="工作台">
+      <button class="nav-item" data-page="roles"><span aria-hidden="true">◈</span>角色卡</button>
+      <button class="nav-item" data-page="recent"><span aria-hidden="true">◷</span>最近</button>
+      <button class="nav-item" data-page="mine"><span aria-hidden="true">◎</span>我的</button>
+    </nav>
+    <button class="model-status" id="model-status" data-page="mine"></button>
+  </aside>
+  <main id="view" tabindex="-1"></main>
+  <dialog id="editor"></dialog>
+  <div id="notice" role="status"></div>
+</body>
+</html>

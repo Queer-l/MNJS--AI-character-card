@@ -1,0 +1,510 @@
+const desktop = window.desk;
+const view = document.querySelector('#view');
+const editor = document.querySelector('#editor');
+const notice = document.querySelector('#notice');
+const statusButton = document.querySelector('#model-status');
+const formats = { chat: 'OpenAI 兼容', responses: 'OpenAI Responses', anthropic: 'Anthropic' };
+const contextLabels = { shortSummary: '短期总结', longSummary: '长期总结', prePrompt: '前置提示词' };
+const bubbleLabels = { classic: '经典', rounded: '圆角', outline: '描边', plain: '纯文本' };
+let data = { roles: [], sessions: [], profiles: [], activeId: null };
+let page = 'roles';
+let roleId = null;
+let sessionId = null;
+let generation = null;
+let stateVersion = 0;
+let noticeTimer;
+const tests = new Map();
+const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
+const imageAccept = desktop.roleImageAccept ?? '.png,.jpg,.jpeg';
+const roleFiles = [
+  { key: 'cover', label: '角色图片', accept: imageAccept, limit: 8 * 1024 * 1024 },
+  { key: 'background', label: '聊天背景', accept: imageAccept, limit: 8 * 1024 * 1024 },
+  { key: 'attachment', label: 'JSON 设定文件', accept: '.json', limit: 128 * 1024 }
+];
+
+function escape(value = '') {
+  return String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+}
+
+async function call(action, ...args) {
+  const { value, error } = await desktop[action](...args);
+  if (error) throw new Error(error);
+  return value;
+}
+
+function flash(text) {
+  notice.textContent = text;
+  notice.classList.add('visible');
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => notice.classList.remove('visible'), 5500);
+}
+
+async function refresh() {
+  const version = ++stateVersion;
+  const snapshot = await call('load');
+  if (version === stateVersion) data = snapshot;
+}
+
+function activeProfile() {
+  return data.profiles.find(profile => profile.id === data.activeId);
+}
+
+function go(next) {
+  page = next;
+  render();
+}
+
+function render() {
+  const profileScroll = view.querySelector('.profile-list')?.scrollTop ?? 0;
+  const active = activeProfile();
+  statusButton.innerHTML = `<span class="signal ${active ? 'connected' : ''}"></span><span><strong>${escape(active?.name ?? '离线模式')}</strong><small>${active ? '当前模型配置' : '配置模型以开始生成'}</small></span><span class="arrow">›</span>`;
+  for (const button of document.querySelectorAll('.nav-item')) {
+    if (button.dataset.page === page || (page === 'role' && button.dataset.page === 'roles')) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+  view.dataset.view = page;
+  view.innerHTML = ({ roles: rolesPage, role: rolePage, recent: recentPage, chat: chatPage, mine: minePage })[page]();
+  if (page === 'mine') view.querySelector('.profile-list').scrollTop = profileScroll;
+  if (page === 'chat') scrollChat();
+}
+
+function scrollChat() {
+  const messages = document.querySelector('#messages');
+  if (messages) messages.scrollTop = messages.scrollHeight;
+}
+
+function roleImage(asset, className) {
+  if (!asset?.key) return '';
+  const url = desktop.roleImageUrl?.(asset.key) ?? `role-image://local/${encodeURIComponent(asset.key)}`;
+  return `<img class="${className}" src="${escape(url)}" alt="">`;
+}
+
+function portrait(role) {
+  return `<span class="portrait">${roleImage(role?.cover, 'portrait-image') || `<span aria-hidden="true">${escape(Array.from(role?.name || '聊')[0])}</span>`}</span>`;
+}
+
+function sessionList(sessions) {
+  if (!sessions.length) return '<div class="empty">还没有对话</div>';
+  return `<div class="task-list">${[...sessions].sort((left, right) => (right.updatedAt || 0) - (left.updatedAt || 0)).map(session => {
+    const title = session.messages.find(message => message.role === 'user')?.text || '新对话';
+    const lastMessage = session.messages.at(-1)?.text || session.character?.greeting || '等待第一条消息';
+    return `<button class="task-row" data-action="session-open" data-id="${escape(session.id)}">
+      ${portrait(session.character)}<span class="task-text"><strong>${escape(title.slice(0, 70))}</strong>
+      <small>${escape(session.character?.name || '模型聊天')} · ${escape(lastMessage.slice(0, 100))}</small></span>
+      ${session.updatedAt ? `<time>${dateFormat.format(session.updatedAt)}</time>` : ''}<span aria-hidden="true">›</span>
+    </button>`;
+  }).join('')}</div>`;
+}
+
+function rolesPage() {
+  return `<header class="page-header"><h1>角色卡</h1><button class="primary" data-action="role-new">＋ 创建角色卡</button></header>
+    ${data.roles.length ? `<div class="role-grid">${data.roles.map(role => `
+      <button class="role-card" data-action="role-open" data-id="${escape(role.id)}">
+        ${portrait(role)}<span class="card-caption"><strong>${escape(role.name)}</strong>
+        <span>${escape(role.description || '查看角色介绍')}</span></span>
+      </button>`).join('')}</div>` : '<div class="empty">创建你的第一张角色卡，填写角色设定和开场白。</div>'}`;
+}
+
+function rolePage() {
+  const role = data.roles.find(item => item.id === roleId);
+  if (!role) return rolesPage();
+  const sessions = data.sessions.filter(session => session.character?.id === role.id);
+  return `<header class="page-header"><button data-page="roles">‹ 角色卡</button></header>
+    <section class="role-info">${portrait(role)}<div>
+      <h1>${escape(role.name)}</h1>${role.description ? `<p>${escape(role.description)}</p>` : ''}
+      <div class="actions"><button class="primary" data-action="session-new" data-id="${escape(role.id)}">开始对话</button>
+      <button data-action="role-edit" data-id="${escape(role.id)}">编辑角色卡</button>
+      <button class="danger" data-action="role-delete" data-id="${escape(role.id)}">删除角色卡</button></div>
+    </div></section>
+    ${role.source ? `<details class="character-setting"><summary>来源与适配说明</summary>
+    <p>来源 · DZMM · ${escape(role.source.author)}<br>原卡 · ${escape(role.source.originalTitle)}<br>
+    ${escape(role.source.list)}第 ${escape(role.source.rank)} 位 · 采集于 ${escape(role.source.observedAt)}<br>
+    ${escape(role.source.url)}<br>${escape(role.source.adaptation)}<br>${escape(role.source.coverStatus)}</p></details>` : ''}
+    <details class="character-setting"><summary>角色设定</summary><p>${escape(role.prompt)}</p></details>
+    ${role.greeting ? `<details class="character-setting"><summary>开场白</summary><p>${escape(role.greeting)}</p></details>` : ''}
+    ${role.attachment ? `<details class="character-setting"><summary>JSON 设定文件 · ${escape(role.attachment.name)}</summary><pre>${escape(role.attachment.content)}</pre></details>` : ''}
+    ${role.background ? `<details class="character-setting"><summary>聊天背景</summary>${roleImage(role.background, 'background-preview')}</details>` : ''}
+    <h2 class="task-heading">角色对话</h2>${sessionList(sessions)}`;
+}
+
+function recentPage() {
+  return `<header class="page-header"><h1>最近</h1><button data-action="session-new">＋ 普通对话</button></header>
+    ${sessionList(data.sessions)}`;
+}
+
+function bubbleStyle(value) {
+  return Object.hasOwn(bubbleLabels, value) ? value : 'classic';
+}
+
+function chatPage() {
+  const session = data.sessions.find(item => item.id === sessionId);
+  if (!session) return '';
+  const active = activeProfile();
+  const character = session.character;
+  const speaker = escape(character?.name || '助手');
+  const messages = character?.greeting ? [{ role: 'assistant', text: character.greeting }, ...session.messages] : [...session.messages];
+  const pending = generation?.id === session.id ? generation : null;
+  if (pending) messages.push({ role: 'user', text: pending.text });
+  return `<section class="conversation">
+      <header class="conversation-header"><div class="actions">
+      ${character && data.roles.some(role => role.id === character.id) ? `<button data-action="role-open" data-id="${escape(character.id)}">‹ 角色</button>` : '<button data-page="recent">‹ 最近</button>'}
+      ${portrait(character)}<div><h1>${escape(character?.name || '模型聊天')}</h1><p>${escape(active?.model ?? '离线模式')}</p></div></div>
+      <button data-action="session-delete" data-id="${session.id}">删除会话</button></header>
+      <div class="context-actions" aria-label="对话设置">${Object.entries(contextLabels).map(([key, label]) => `<button data-action="context-edit" data-id="${key}">${label}</button>`).join('')}</div>
+      <div class="message-stage">${roleImage(character?.background, 'chat-background')}<div class="messages" id="messages" data-assistant-bubble="${bubbleStyle(data.general?.assistantBubble)}" data-user-bubble="${bubbleStyle(data.general?.userBubble)}">${messages.map(message => `<article class="message ${message.role === 'user' ? 'user' : 'assistant'}"><small>${message.role === 'user' ? '你' : speaker}</small><div>${escape(message.text)}</div></article>`).join('')}
+      ${pending ? `<article class="message assistant" role="status"><small>${speaker}</small><div>${pending.repairing ? '正在自动修复回复格式…' : '正在生成回复和总结…'}</div></article>` : ''}</div></div>
+      <form id="composer" data-id="${session.id}">
+        <textarea name="message" placeholder="写下你的下一句…" aria-label="消息" maxlength="16000" ${pending ? 'readonly' : ''}>${escape(pending ? '' : session.draft)}</textarea>
+        <div class="composer-controls"><span>${!active ? '草稿保存在本地' : 'Enter 发送 · Shift + Enter 换行'}</span>
+        ${generation ? '<button type="button" data-action="stop">停止生成</button>' : active ? '<button class="primary">发送</button>' : '<button type="button" data-page="mine">配置模型</button>'}</div>
+      </form></section>`;
+}
+
+function minePage() {
+  const active = activeProfile();
+  return `<header class="page-header"><h1>我的</h1><button data-action="general-edit">通用设置</button></header>
+    <section class="settings">
+      <div class="settings-heading"><div><h2>模型配置</h2><p>配置你的模型供应商和接口。</p></div><button class="primary" data-action="profile-new" ${generation ? 'disabled' : ''}>＋ 新增配置</button></div>
+      <div class="active-bar"><span class="signal ${active ? 'connected' : ''}"></span><span>${active ? escape(active.name) + ' · 已启用' : '离线模式'}</span>
+      ${active ? `<button data-action="offline" ${generation ? 'disabled' : ''}>切换离线</button>` : ''}</div>
+      ${generation ? '<p class="muted">生成期间可以测试连接，配置修改将在生成结束后恢复。</p>' : ''}
+      <div class="profile-list">${data.profiles.map(profile => {
+        const enabled = profile.id === data.activeId;
+        const test = tests.get(profile.id);
+        const disabled = generation ? 'disabled' : '';
+        return `<article class="profile"><div class="profile-title"><h3>${escape(profile.name)}</h3><span class="tag ${enabled ? 'enabled' : ''}">${enabled ? '已启用' : '未启用'}</span></div>
+          <div class="profile-details">${escape(formats[profile.format])} · ${escape(profile.model)} · 密钥${profile.hasApiKey ? '已配置' : '未配置'}</div>
+          <div class="profile-url">${escape(profile.url)}</div>
+          <div class="profile-actions"><button data-action="profile-enable" data-id="${profile.id}" ${enabled || generation ? 'disabled' : ''}>启用</button>
+          <button data-action="profile-test" data-id="${profile.id}" ${test?.busy ? 'disabled' : ''}>${test?.busy ? '测试中…' : '测试连接'}</button>
+          <button data-action="profile-edit" data-id="${profile.id}" ${disabled}>编辑</button>
+          <button data-action="profile-delete" data-id="${profile.id}" ${disabled}>删除</button></div>
+          ${test && !test.busy ? `<p class="test-result ${test.ok ? 'success' : 'failure'}" role="status">${escape(test.text)}</p>` : ''}</article>`;
+      }).join('') || '<div class="empty">还没有模型配置。新增并启用一个模型后即可生成回复。</div>'}</div>
+    </section>`;
+}
+
+function openDialog(content) {
+  editor.innerHTML = content;
+  if (!editor.open) editor.showModal();
+  editor.querySelector('input, textarea, select, button')?.focus();
+}
+
+function generalEditor() {
+  const general = data.general;
+  openDialog(`<form data-form="general">
+    <h2>通用设置</h2>
+    <label>通用提示词<textarea name="prompt" rows="6" maxlength="24000">${escape(general.prompt)}</textarea></label>
+    <div class="reply-limits">
+      <label>最小回复字数<input name="minReply" type="number" min="1" max="16000" step="1" value="${general.minReply ?? ''}"></label>
+      <label>最大回复字数<input name="maxReply" type="number" min="1" max="16000" step="1" value="${general.maxReply ?? ''}"></label>
+    </div>
+    <p class="muted">留空表示该项不限制。字数只计算对话内容。</p>
+    <div class="reply-limits">
+      ${[['assistantBubble', '角色消息样式'], ['userBubble', '用户消息样式']].map(([key, label]) => `
+        <label>${label}<select name="${key}">${Object.entries(bubbleLabels).map(([value, name]) =>
+          `<option value="${value}" ${value === bubbleStyle(general[key]) ? 'selected' : ''}>${name}</option>`).join('')}</select></label>`).join('')}
+    </div>
+    <div class="bubble-preview" aria-label="聊天样式预览" data-assistant-bubble="${bubbleStyle(general.assistantBubble)}" data-user-bubble="${bubbleStyle(general.userBubble)}">
+      <article class="message assistant"><small>角色</small><div>想从哪里聊起？</div></article>
+      <article class="message user"><small>你</small><div>从今天说起吧。</div></article>
+    </div>
+    <div class="form-error" role="alert"></div>
+    <footer><button type="button" data-action="dialog-close">取消</button><button class="primary">保存设置</button></footer>
+  </form>`);
+}
+
+function contextEditor(key) {
+  const session = data.sessions.find(item => item.id === sessionId);
+  const busy = generation?.id === session.id;
+  const label = contextLabels[key];
+  openDialog(`<form data-form="context" data-id="${escape(session.id)}" data-key="${key}">
+    <h2>${label}</h2>
+    <textarea name="text" rows="10" aria-label="${label}" maxlength="24000" ${busy ? 'readonly' : ''}>${escape(session[key])}</textarea>
+    ${busy ? '<p class="muted">正在生成，结束后可重新打开编辑。</p>' : ''}
+    <div class="form-error" role="alert"></div>
+    <footer><button type="button" data-action="dialog-close">${busy ? '关闭' : '取消'}</button><button class="primary" ${busy ? 'hidden disabled' : ''}>保存</button></footer>
+  </form>`);
+}
+
+function roleEditor(role = {}) {
+  openDialog(`<form data-form="role" data-id="${escape(role.id)}">
+    <h2>${role.id ? '编辑角色卡' : '创建角色卡'}</h2>
+    <label>角色名称<input name="name" value="${escape(role.name)}" maxlength="60" required></label>
+    <label>角色简介<textarea name="description" rows="2" maxlength="500">${escape(role.description)}</textarea></label>
+    <label>角色设定<textarea name="prompt" rows="5" maxlength="24000" required>${escape(role.prompt)}</textarea></label>
+    <label>开场白<textarea name="greeting" rows="2" maxlength="4000">${escape(role.greeting)}</textarea></label>
+    ${roleFiles.map(({ key, label, accept }) => `
+      <div class="attachment-field"><label>${label}<input type="file" name="${key}" accept="${accept}"></label>
+      ${role[key] ? `<label class="check"><input type="checkbox" name="remove-${key}">移除 ${escape(role[key].name)}</label>` : ''}</div>`).join('')}
+    <div class="form-error" role="alert"></div>
+    <footer><button type="button" data-action="dialog-close">取消</button><button class="primary">保存角色卡</button></footer>
+  </form>`);
+}
+
+async function saveRoleForm(form, values) {
+  for (const { key, label, limit } of roleFiles) {
+    const file = form.elements[key].files[0];
+    delete values[key];
+    delete values[`remove-${key}`];
+    if (file) {
+      if (file.size > limit) throw new Error(`${label}最大支持 ${key === 'attachment' ? '128 KB' : '8 MB'}`);
+      let bytes;
+      try {
+        bytes = await file.arrayBuffer();
+      } catch {
+        throw new Error(`${label}读取失败。请先将文件下载到手机，再重新选择。`);
+      }
+      values[key] = { name: file.name, bytes };
+    } else if (form.elements[`remove-${key}`]?.checked) {
+      values[key] = null;
+    }
+  }
+  roleId = await call('saveRole', values);
+  await refresh();
+  editor.close();
+  go('role');
+}
+
+function profileEditor(profile = {}) {
+  openDialog(`<form data-form="profile" data-id="${profile.id || ''}">
+    <h2>${profile.id ? '编辑配置' : '新增配置'}</h2>
+    <label>接口格式<select name="format">${Object.entries(formats).map(([id, label]) => `<option value="${id}" ${profile.format === id ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+    <label>配置名称<input name="name" value="${escape(profile.name)}" maxlength="80" required></label>
+    <label>供应商地址<input name="address" type="url" placeholder="https://api.example.com/v1" value="${escape(profile.address)}" maxlength="2048" required></label>
+    <label class="check"><input name="full" type="checkbox" ${profile.full ? 'checked' : ''}>使用完整接口地址（不加后缀）</label>
+    <div class="address-preview" id="address-preview" aria-live="polite"></div>
+    <label>模型名称<input name="model" value="${escape(profile.model)}" maxlength="200" required></label>
+    <label>API Key<input name="key" type="password" maxlength="4096" autocomplete="off" ${profile.hasApiKey ? 'placeholder="已配置，留空保留"' : 'required'}></label>
+    <p class="muted">更换地址或接口格式时，请重新填写密钥。</p>
+    <div class="form-error" role="alert"></div>
+    <footer><button type="button" data-action="dialog-close">取消</button><button class="primary">保存配置</button></footer>
+  </form>`);
+  updatePreview();
+}
+
+let previewVersion = 0;
+async function updatePreview() {
+  const output = editor.querySelector('#address-preview');
+  if (!output) return;
+  const version = ++previewVersion;
+  const form = output.closest('form').elements;
+  if (!form.address.value.trim()) {
+    output.textContent = '';
+    return;
+  }
+  try {
+    const url = await call('endpoint', form.format.value, form.address.value, form.full.checked);
+    if (version === previewVersion) output.textContent = url;
+  } catch (error) {
+    if (version === previewVersion) output.textContent = error.message;
+  }
+}
+
+function confirmDelete(message, action, id) {
+  openDialog(`<div><h2>确认删除</h2><p>${escape(message)}</p>
+    <div class="form-error" role="alert"></div><footer>
+    <button data-action="dialog-close">取消</button>
+    <button class="danger" data-action="${action}" data-id="${escape(id)}">删除</button></footer></div>`);
+}
+
+async function mutate(action, ...args) {
+  await call(action, ...args);
+  await refresh();
+  if (editor.open) editor.close();
+  render();
+}
+
+const actions = {
+  'dialog-close': () => editor.close(),
+  'general-edit': generalEditor,
+  'context-edit': contextEditor,
+  'role-new': () => roleEditor(),
+  'role-open': id => { roleId = id; go('role'); },
+  'role-edit': id => roleEditor(data.roles.find(role => role.id === id)),
+  'role-delete': id => {
+    const role = data.roles.find(item => item.id === id);
+    if (role) confirmDelete(`删除角色卡「${role.name}」？已有对话保留在「最近」。`, 'role-remove', id);
+  },
+  'role-remove': async (id, button) => {
+    const cancel = editor.querySelector('[data-action="dialog-close"]');
+    const feedback = editor.querySelector('.form-error');
+    button.disabled = true;
+    cancel.disabled = true;
+    feedback.textContent = '';
+    try {
+      await call('deleteRole', id);
+      await refresh();
+      editor.close();
+      roleId = null;
+      go('roles');
+      view.querySelector('[data-action="role-new"]').focus();
+      flash('角色卡已删除');
+    } catch (error) {
+      feedback.textContent = `删除失败：${error.message}`;
+    } finally {
+      button.disabled = false;
+      cancel.disabled = false;
+    }
+  },
+  'session-new': async (id, button) => {
+    button.disabled = true;
+    try {
+      sessionId = await call('newSession', id);
+      await refresh();
+      go('chat');
+    } finally {
+      button.disabled = false;
+    }
+  },
+  'session-open': async id => {
+    await call('openSession', id);
+    sessionId = id;
+    await refresh();
+    go('chat');
+  },
+  'session-delete': id => confirmDelete('这段会话及其草稿将从本机删除。', 'session-remove', id),
+  'session-remove': async id => {
+    const character = data.sessions.find(session => session.id === id)?.character;
+    await mutate('deleteSession', id);
+    roleId = character?.id ?? null;
+    go(character && data.roles.some(role => role.id === character.id) ? 'role' : 'recent');
+  },
+  'profile-new': () => profileEditor(),
+  'profile-edit': id => profileEditor(data.profiles.find(profile => profile.id === id)),
+  'profile-enable': id => mutate('activateProfile', id),
+  offline: () => mutate('activateProfile', null),
+  'profile-delete': id => confirmDelete(id === data.activeId ? '删除当前配置后将进入离线模式。' : '删除这项模型配置？', 'profile-remove', id),
+  'profile-remove': async id => { await mutate('deleteProfile', id); tests.delete(id); },
+  'profile-test': async id => {
+    const test = { busy: true };
+    tests.set(id, test);
+    render();
+    try {
+      await call('testProfile', id);
+      Object.assign(test, { busy: false, ok: true, text: '连接成功，模型返回 {"ok":true}' });
+    } catch (error) {
+      Object.assign(test, { busy: false, ok: false, text: error.message });
+    }
+    if (page === 'mine' && tests.get(id) === test) render();
+  },
+  stop: () => call('stop')
+};
+
+document.addEventListener('click', async event => {
+  const button = event.target.closest('button');
+  if (!button || button.disabled) return;
+  if (button.dataset.page) go(button.dataset.page);
+  const action = actions[button.dataset.action];
+  if (!action) return;
+  try { await action(button.dataset.id, button); } catch (error) { flash(error.message); }
+});
+
+editor.addEventListener('cancel', event => {
+  if (editor.querySelector('[data-action="role-remove"]:disabled')) event.preventDefault();
+});
+
+editor.addEventListener('close', () => {
+  if (!editor.open) editor.replaceChildren();
+});
+
+editor.addEventListener('input', event => {
+  if (['address', 'format', 'full'].includes(event.target.name)) updatePreview();
+  const preview = editor.querySelector('.bubble-preview');
+  if (preview && ['assistantBubble', 'userBubble'].includes(event.target.name)) {
+    preview.dataset[event.target.name] = bubbleStyle(event.target.value);
+  }
+});
+
+editor.addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.target;
+  const values = Object.fromEntries(new FormData(form));
+  const id = form.dataset.id;
+  if (id) values.id = id;
+  const save = form.querySelector('button[type="submit"], button.primary');
+  if (save.disabled) return;
+  save.disabled = true;
+  form.querySelector('.form-error').textContent = '';
+  try {
+    if (form.dataset.form === 'role') {
+      await saveRoleForm(form, values);
+    } else if (form.dataset.form === 'general') {
+      await mutate('saveGeneral', values);
+      flash('通用设置已保存');
+    } else if (form.dataset.form === 'context') {
+      await mutate('saveContext', id, form.dataset.key, values.text);
+      flash('对话设置已保存');
+    } else {
+      values.full = form.elements.full.checked;
+      if (id) tests.delete(id);
+      await mutate('saveProfile', values);
+    }
+  } catch (error) {
+    form.querySelector('.form-error').textContent = error.message;
+  } finally {
+    save.disabled = false;
+  }
+});
+
+view.addEventListener('input', event => {
+  if (event.target.name !== 'message') return;
+  const id = event.target.form.dataset.id;
+  const session = data.sessions.find(item => item.id === id);
+  session.draft = event.target.value;
+  call('draft', id, session.draft).catch(error => flash(error.message));
+});
+
+view.addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.target.name !== 'message' || !activeProfile() || generation) return;
+  event.preventDefault();
+  event.target.form.requestSubmit();
+});
+
+view.addEventListener('submit', async event => {
+  if (event.target.id !== 'composer') return;
+  event.preventDefault();
+  const id = event.target.dataset.id;
+  const input = event.target.elements.message.value.trim();
+  if (generation || !input) return;
+  const pending = { id, text: input };
+  generation = pending;
+  render();
+  try {
+    await call('send', id, input);
+    await refresh();
+  } catch (error) {
+    if (generation === pending) generation = null;
+    flash(error.message);
+  }
+  render();
+});
+
+desktop.onGeneration(async update => {
+  if (update.type === 'error') flash(update.message);
+  if (update.type === 'repair' && generation?.id === update.id) {
+    generation.repairing = true;
+    if (page === 'chat' && sessionId === update.id) render();
+  }
+  if (update.type === 'done') {
+    generation = null;
+    try { await refresh(); render(); } catch (error) { flash(error.message); }
+  }
+});
+
+window.backInWorkspace = () => {
+  if (editor.open) {
+    if (editor.dispatchEvent(new Event('cancel', { cancelable: true }))) editor.close();
+  } else if (page === 'chat') {
+    const character = data.sessions.find(session => session.id === sessionId)?.character;
+    roleId = character?.id ?? null;
+    go(data.roles.some(role => role.id === roleId) ? 'role' : 'recent');
+  } else if (page !== 'roles') {
+    go('roles');
+  } else {
+    return false;
+  }
+  return true;
+};
+
+refresh().then(render).catch(error => flash(error.message));

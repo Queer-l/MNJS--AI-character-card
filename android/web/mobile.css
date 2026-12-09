@@ -1,0 +1,47 @@
+@media (max-width: 640px) {
+  body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .sidebar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 7px 10px;
+    padding: 8px 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .sidebar nav {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .nav-item { justify-content: center; gap: 4px; padding: 9px 4px; }
+  .nav-item span { width: auto; }
+  .model-status { margin: 0; padding: 5px 7px; gap: 5px; }
+  .model-status .arrow, .model-status small { display: none; }
+  .model-status strong { white-space: nowrap; }
+  main, main[data-view="chat"] { padding: 12px; }
+  .page-header { margin-bottom: 14px; gap: 8px; }
+  h1 { font-size: 23px; }
+  .role-grid { grid-template-columns: repeat(auto-fill, minmax(134px, 1fr)); gap: 10px; }
+  .role-info { gap: 10px; padding: 12px; align-items: start; }
+  .role-info .portrait { width: 72px; }
+  .task-row { padding-inline: 9px; gap: 8px; }
+  .task-row time { font-size: 11px; white-space: normal; }
+  .chat-header { flex-wrap: wrap; gap: 5px; }
+  .chat-header button, .context-actions button { padding-inline: 7px; }
+  .messages { padding: 10px; }
+  #composer { margin: 0 7px 7px; }
+  dialog { padding: 14px; }
+  #notice { right: 12px; bottom: 12px; }
+}
+
+@media (max-height: 500px) and (max-width: 640px) {
+  .sidebar .brand, .sidebar .model-status { display: none; }
+  .sidebar nav { grid-row: 1; }
+}

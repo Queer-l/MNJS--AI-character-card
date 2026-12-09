@@ -1,0 +1,12 @@
+desktop/node_modules/
+desktop/.build/
+desktop/.npm-cache/
+android/.sdk/
+android/.build/
+/desktop/role-packs/
+/android/starter-roles.json
+role-images/
+workspace.json
+workspace.json.*
+/android/*.apk
+/dist/

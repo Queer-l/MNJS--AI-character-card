@@ -1,0 +1,16 @@
+{
+  "name": "dzmm-personal",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MNJS（模拟角色）",
+  "main": "src/main.cjs",
+  "scripts": {
+    "prestart": "npm run build:engine",
+    "start": "electron .",
+    "build:engine": "javac --release 17 -encoding UTF-8 -d .build engine/ModelEngine.java engine/ModelProtocol.java engine/Json.java",
+    "check": "node --check src/main.cjs && node --check src/store.cjs && node --check src/workspace.cjs && node --check src/role-pack.cjs && node --check src/preload.cjs && node --check src/ui.js && npm run build:engine"
+  },
+  "devDependencies": {
+    "electron": "^39.8.0"
+  }
+}
