@@ -1,6 +1,14 @@
 const { endpoint, field } = require('./store.cjs');
+const {
+  isPng, toBase64, fromBase64,
+  embedRoleInPng, extractCharaFromPng, parseCharacterCard,
+  novelToMarkdown, novelToEpub
+} = require('./formats.cjs');
 
-function createWorkspace({ store, modelRequest, saveImage, saveAttachment, saveText, notify }) {
+function createWorkspace({
+  store, modelRequest, saveImage, saveAttachment, saveText, saveBinary,
+  readImageBytes, writeImageBytes, cleanupUnusedImages, ttsRequest, notify
+}) {
   let running;
   const timers = new Map();
   class ConversationFormatError extends Error {}
@@ -18,12 +26,29 @@ function createWorkspace({ store, modelRequest, saveImage, saveAttachment, saveT
     store.editSession(id, session => { session.draft = pending.text; });
   }
 
-  function conversationPrompt(session, general) {
+  function matchLorebook(character, priorMessages, currentText) {
+    const entries = character?.lorebook;
+    if (!Array.isArray(entries) || !entries.length) return [];
+    const haystack = [
+      ...priorMessages.slice(-6).map(m => m.text || ''),
+      currentText || ''
+    ].join('\n').toLowerCase();
+    return entries.filter(entry =>
+      entry.enabled !== false &&
+      Array.isArray(entry.keys) &&
+      entry.keys.some(k => k && haystack.includes(k.toLowerCase()))
+    );
+  }
+
+  function conversationPrompt(session, general, triggeredLore = []) {
     const character = session.character;
+    const persona = session.persona;
     return [
       general.prompt && '通用提示词：\n' + general.prompt,
+      persona && `用户人设（${persona.name}）：\n${persona.description}`,
       character && '角色设定：\n' + character.prompt,
       character?.attachment && '补充角色设定（JSON）：\n' + character.attachment.content,
+      triggeredLore.length && '触发的世界书设定：\n' + triggeredLore.map(e => `[${e.keys.join(' / ')}]\n${e.content}`).join('\n\n'),
       character?.greeting && '对话已从这句开场白开始：\n' + character.greeting,
       '短期总结：\n' + (session.shortSummary || '（空）'),
       '长期总结：\n' + (session.longSummary || '（空）'),
@@ -230,12 +255,127 @@ function createWorkspace({ store, modelRequest, saveImage, saveAttachment, saveT
     return book;
   }
 
-  function downloadNovel(id) {
-    const book = store.getBook(id);
-    let filename = book.name.replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, '_').replace(/[. ]+$/, '') || '小说';
+  function sanitizeFilename(name, fallback) {
+    let filename = String(name || '').replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, '_').replace(/[. ]+$/, '') || fallback;
     if (/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(filename)) filename = '_' + filename;
+    return filename;
+  }
+
+  function downloadNovel(id, format = 'txt') {
+    const book = store.getBook(id);
+    const filename = sanitizeFilename(book.name, '小说');
+    if (format === 'md') {
+      return saveText(filename + '.md', novelToMarkdown(book), 'Markdown 文档', ['md']);
+    }
+    if (format === 'epub') {
+      if (!saveBinary) throw new Error('当前平台暂不支持导出 EPUB');
+      return saveBinary(filename + '.epub', novelToEpub(book), 'EPUB 电子书', ['epub']);
+    }
     const text = [book.name, ...book.chapters.map(chapter => chapter.title + '\n\n' + chapter.text)].join('\n\n') + '\n';
-    return saveText(filename + '.txt', text);
+    return saveText(filename + '.txt', text, '文本文档', ['txt']);
+  }
+
+  async function polishNovelChapter(id, index) {
+    const book = novelChapter(id, index);
+    const chapter = book.chapters[index];
+    const profile = store.requestProfile();
+    const general = store.snapshot().general;
+    const { result } = modelRequest({
+      ...profile,
+      temperature: general.temperature,
+      topP: general.topP,
+      maxTokens: general.maxTokens,
+      schemaType: 'novel',
+      system: [
+        '你是一位专业中文小说编辑。将用户提供的角色对话记录润色改写为连贯、有画面感的小说章节正文，并为该章起一个简洁传神的中文标题。',
+        '保留原对话中的所有关键情节、人物性格与重要台词，不要凭空篡改结局，不要输出与小说无关的说明。',
+        '只返回一个合法 JSON 对象：{"title":"第 X 章 · 章节名","text":"润色后的小说正文"}。'
+      ].join('\n'),
+      messages: [{ role: 'user', text: `小说名：${book.name}\n原章节名：${chapter.title}\n\n原始内容：\n${chapter.text}` }]
+    }, 180000);
+    const raw = await result;
+    const parsed = parseModelJson(raw);
+    const title = field(parsed?.title ?? chapter.title, '章节名称', 80);
+    const text = field(parsed?.text ?? '', '章节正文', 60000);
+    const chapters = book.chapters.map((ch, pos) => pos === index ? { ...ch, title, text } : ch);
+    store.editBook(id, { chapters });
+    return { title, text };
+  }
+
+  async function exportRolePng(id) {
+    if (!saveBinary) throw new Error('当前平台暂不支持导出 PNG 角色卡');
+    const role = store.getRole(id);
+    let coverBytes = null;
+    if (role.cover?.key && readImageBytes) {
+      try { coverBytes = readImageBytes(role.cover.key); } catch {}
+    }
+    const pngBytes = embedRoleInPng(coverBytes, role);
+    const filename = sanitizeFilename(role.name, '角色卡') + '.png';
+    return saveBinary(filename, pngBytes, 'PNG 角色卡', ['png']);
+  }
+
+  function importRoleCard(file) {
+    if (!(file?.bytes instanceof ArrayBuffer) || !file.bytes.byteLength || file.bytes.byteLength > 8 * 1024 * 1024) {
+      throw new Error('角色卡文件须在 8 MB 以内');
+    }
+    const bytes = new Uint8Array(file.bytes);
+    let rawCard;
+    let cover;
+    if (isPng(bytes)) {
+      rawCard = extractCharaFromPng(bytes);
+      cover = saveImage({ name: file.name || 'card.png', bytes: file.bytes });
+    } else {
+      try {
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        rawCard = JSON.parse(text);
+      } catch {
+        throw new Error('请选择有效的 PNG 角色卡或 UTF-8 JSON 角色卡文件');
+      }
+    }
+    const parsed = parseCharacterCard(rawCard);
+    return store.saveRole({ ...parsed, ...(cover ? { cover } : {}) });
+  }
+
+  async function exportBackup() {
+    const backup = store.exportBackupData();
+    const images = {};
+    if (readImageBytes) {
+      for (const key of store.referencedImageKeys()) {
+        try {
+          const bytes = readImageBytes(key);
+          if (bytes) images[key] = toBase64(bytes);
+        } catch {}
+      }
+    }
+    backup.images = images;
+    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    return saveText(`MNJS-backup-${stamp}.json`, JSON.stringify(backup), 'MNJS 备份文件', ['json']);
+  }
+
+  function importBackup(file, mode = 'merge') {
+    if (!(file?.bytes instanceof ArrayBuffer) || !file.bytes.byteLength || file.bytes.byteLength > 64 * 1024 * 1024) {
+      throw new Error('备份文件须在 64 MB 以内');
+    }
+    let backup;
+    try {
+      backup = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(file.bytes));
+    } catch {
+      throw new Error('无法解析备份 JSON 文件');
+    }
+    if (backup?.format !== 'mnjs-backup') throw new Error('无效的 MNJS 备份文件');
+    if (backup.images && typeof backup.images === 'object' && writeImageBytes) {
+      for (const [key, b64] of Object.entries(backup.images)) {
+        if (/^[a-f0-9]{64}\.(png|jpg)$/.test(key) && typeof b64 === 'string') {
+          try { writeImageBytes(key, fromBase64(b64)); } catch {}
+        }
+      }
+    }
+    store.importBackupData(backup, mode === 'replace' ? 'replace' : 'merge');
+    return {
+      roles: backup.roles?.length || 0,
+      sessions: backup.sessions?.length || 0,
+      books: backup.books?.length || 0
+    };
   }
 
   function generateReply(id, message, profile, replyIndex) {
@@ -243,14 +383,29 @@ function createWorkspace({ store, modelRequest, saveImage, saveAttachment, saveT
     const session = store.getSession(id);
     const prior = replyIndex === undefined ? session.messages : session.messages.slice(0, replyIndex - 1);
     const context = replyIndex === undefined ? session : { ...session, shortSummary: '', longSummary: '', ...prior.at(-1)?.summary };
-    const history = context.shortSummary || context.longSummary ? [] : prior.map(({ role, text }) => ({ role, text }));
-    const payload = { ...profile, messages: [...history, message], system: conversationPrompt(context, general) };
+    const keepMessages = Math.max(0, Number(general.recentRounds ?? 4)) * 2;
+    const hasSummary = Boolean(context.shortSummary || context.longSummary);
+    const historySlice = hasSummary ? (keepMessages > 0 ? prior.slice(-keepMessages) : []) : prior;
+    const history = historySlice.map(({ role, text }) => ({ role, text }));
+    const triggeredLore = matchLorebook(context.character, prior, message.text);
+    const payload = {
+      ...profile,
+      temperature: general.temperature,
+      topP: general.topP,
+      maxTokens: general.maxTokens,
+      messages: [...history, message],
+      system: conversationPrompt(context, general, triggeredLore)
+    };
     const text = message.text;
-    const request = modelRequest(payload, 180000);
-    const generation = { id, request, cancelled: false, cancel() {
+    const onDelta = streamText => {
+      if (!generation.cancelled) notify({ type: 'delta', id, text: streamText });
+    };
+    const generation = { id, request: null, cancelled: false, cancel() {
       generation.cancelled = true;
-      generation.request.cancel();
+      generation.request?.cancel();
     } };
+    const request = modelRequest(payload, 180000, onDelta);
+    generation.request = request;
     running = generation;
     request.result.then(async response => {
       if (generation.cancelled) return;
@@ -317,6 +472,25 @@ function createWorkspace({ store, modelRequest, saveImage, saveAttachment, saveT
     });
     handle('endpoint', endpoint);
     handle('saveGeneral', input => store.saveGeneral(input));
+    handle('saveReaderSettings', input => store.saveReaderSettings(input));
+    handle('savePersona', input => store.savePersona(input));
+    handle('deletePersona', id => store.deletePersona(id));
+    handle('activatePersona', id => store.activatePersona(id));
+    handle('exportBackup', exportBackup);
+    handle('importBackup', importBackup);
+    handle('cleanupImages', () => {
+      if (!cleanupUnusedImages) throw new Error('当前平台暂不支持清理冗余图片');
+      return cleanupUnusedImages(store.referencedImageKeys());
+    });
+    handle('exportRolePng', exportRolePng);
+    handle('importRoleCard', importRoleCard);
+    handle('polishNovelChapter', polishNovelChapter);
+    handle('ttsSpeak', async (inputText, voiceOverride) => {
+      if (!ttsRequest) throw new Error('当前平台暂不支持 API 语音合成');
+      const text = field(inputText, '朗读文本', 4096);
+      const cfg = store.requestTtsConfig();
+      return ttsRequest({ ...cfg, voice: voiceOverride || cfg.voice, input: text });
+    });
     handle('saveContext', (id, key, input) => {
       if (running?.id === id) throw new Error('请在本轮生成结束后编辑对话设置');
       store.saveContext(id, key, input);
@@ -358,7 +532,9 @@ function createWorkspace({ store, modelRequest, saveImage, saveAttachment, saveT
       }
       return store.saveRole({
         id: input.id, name: input.name, description: input.description,
-        prompt: input.prompt, greeting: input.greeting, tags: input.tags, ...files
+        prompt: input.prompt, greeting: input.greeting, tags: input.tags,
+        alternateGreetings: input.alternateGreetings, lorebook: input.lorebook, voice: input.voice,
+        ...files
       });
     });
     handle('setListingFlag', (type, id, key) => store.setListingFlag(type, id, key));
@@ -386,7 +562,7 @@ function createWorkspace({ store, modelRequest, saveImage, saveAttachment, saveT
       store.editBook(id, { name, cover });
     });
     handle('deleteNovel', id => store.deleteBook(id));
-    handle('newSession', roleId => store.newSession(roleId));
+    handle('newSession', (roleId, options) => store.newSession(roleId, options));
     handle('openSession', id => store.editSession(id, session => { session.updatedAt = Date.now(); }));
     handle('deleteSession', id => {
       if (running?.id === id) throw new Error('请先停止生成');

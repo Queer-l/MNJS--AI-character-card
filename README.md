@@ -5,7 +5,7 @@ MNJS 是一款 AI 角色对话应用，支持创建和编辑角色卡、设置�
 ## 下载与安装
 
 - Android 12 或更新版本。下载并安装 APK，设备需使用新版 Android System WebView。[下载 Android APK](https://github.com/Queer-l/MNJS--AI-character-card/releases/latest/download/MNJS-android.apk)
-- Windows x64。解压 ZIP 后运行 `MNJS.exe`。使用模型功能需要安装 Java 17 或更新版本，并确保 `java` 在 `PATH` 中。[下载 Windows 便携包](https://github.com/Queer-l/MNJS--AI-character-card/releases/latest/download/MNJS-windows-x64.zip)
+- Windows x64。解压 ZIP 后运行 `MNJS.exe`，开箱即用，无需额外安装 Java 环境。[下载 Windows 便携包](https://github.com/Queer-l/MNJS--AI-character-card/releases/latest/download/MNJS-windows-x64.zip)
 
 其他版本见 [GitHub Releases](https://github.com/Queer-l/MNJS--AI-character-card/releases)。
 

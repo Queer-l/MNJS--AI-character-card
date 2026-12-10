@@ -1,10 +1,10 @@
 # MNJS（模拟角色）
 
-用 Electron 和 Java 实现的本地桌面应用。Java 引擎由应用按需启动，直接连接所选模型供应商。配置、会话和草稿保存在本机。
+用 Electron 实现的本地桌面应用，通过内置 Node.js 原生 `fetch` 直接连接所选模型供应商，无需额外安装 Java 运行时。配置、会话和草稿保存在本机。
 
 ## 启动
 
-需要 Node.js 22 或更新版本和 JDK 17 或更新版本，并将 `java` 和 `javac` 加入 PATH。
+需要 Node.js 22 或更新版本：
 
 ```powershell
 npm ci
@@ -13,7 +13,7 @@ npm start
 
 ## 构建 Windows 便携包
 
-在 `desktop` 中执行 `npm ci`，再运行 `.\build.ps1`。产物为 `dist/MNJS-windows-x64.zip`。解压后运行 `MNJS.exe`，模型引擎需要 PATH 中的 Java 17 或更新版本。便携包首次启动时角色列表为空。
+在 `desktop` 中执行 `npm ci`，再运行 `.\build.ps1`。产物为 `dist/MNJS-windows-x64.zip`。解压后运行 `MNJS.exe` 即可使用，无需额外安装 Java。便携包首次启动时角色列表为空。
 
 ## 使用
 
@@ -28,4 +28,4 @@ npm start
 
 每段会话都有自己的「短期总结」「长期总结」和「前置提示词」。请求使用角色设定、通用提示词、这三项会话设置和当前输入。模型返回完整结果后，应用校验并保存两份总结及对话正文。回复格式有误或超出设定字数时，保留输入草稿和原有总结。
 
-运行 `npm run check` 可检查 JavaScript 语法并编译 Java。
+运行 `npm run check` 可检查 JavaScript 语法。

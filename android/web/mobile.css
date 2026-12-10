@@ -27,12 +27,12 @@
   .model-status strong { white-space: nowrap; }
   main, main[data-view="chat"] { padding: 12px; }
   .page-header { margin-bottom: 14px; gap: 8px; }
-  h1 { font-size: 23px; }
+  h1 { font-size: calc(23px * var(--text-scale)); }
   .role-grid { grid-template-columns: repeat(auto-fill, minmax(134px, 1fr)); gap: 10px; }
   .role-info { gap: 10px; padding: 12px; align-items: start; }
   .role-info .portrait { width: 72px; }
   .task-row { padding-inline: 9px; gap: 8px; }
-  .task-row time { font-size: 11px; white-space: normal; }
+  .task-row time { font-size: calc(11px * var(--text-scale)); white-space: normal; }
   .conversation-header { flex-wrap: wrap; gap: 5px; }
   .conversation-header button, .context-actions button { padding-inline: 7px; }
   .messages { padding: 10px; }

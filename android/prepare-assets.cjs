@@ -19,13 +19,16 @@ fs.copyFileSync(path.join(__dirname, 'web', 'mobile.css'), path.join(web, 'mobil
 const store = read(source('src', 'store.cjs'))
   .replace(/^(?:const .* = require\('node:[^']+'\);\r?\n)+/, '')
   .replace(/function createStore\(file, encryption\) \{[\s\S]*?(?=function createStoreWithStorage)/, '');
-const workspace = read(source('src', 'workspace.cjs')).replace(/^const .*require\(.*\);\r?\n/, '');
+const formats = read(source('src', 'formats.cjs'));
+const workspace = read(source('src', 'workspace.cjs'))
+  .replace(/^(?:const [\s\S]*?require\(.*\);\r?\n)+/, '');
 const attachment = read(source('src', 'main.cjs')).match(/function saveAttachment\(file\) \{[\s\S]*?\n\}/)[0];
 const platform = read(path.join(__dirname, 'web', 'platform.js'));
-const stripExport = script => script.replace(/^module\.exports\s*=.*$/m, '');
+const stripExport = script => script.replace(/^module\.exports\s*=[\s\S]*?;\s*$/m, '');
 write('web/platform.js', [
   '(() => {',
   stripExport(store),
+  stripExport(formats),
   'const maxJsonBytes = 128 * 1024;',
   attachment,
   stripExport(workspace),

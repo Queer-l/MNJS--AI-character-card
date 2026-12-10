@@ -3,8 +3,17 @@ const fs = require('node:fs');
 
 const formats = Object.freeze({ chat: '/chat/completions', responses: '/responses', anthropic: '/messages' });
 const bubbleStyles = ['classic', 'rounded', 'outline', 'plain'];
+const fontSizes = ['small', 'default', 'large', 'extra-large'];
+const fontFamilies = ['default', 'sans', 'serif', 'mono'];
+const readerThemes = ['dark', 'sepia', 'paper'];
+const readerFonts = ['sans', 'serif'];
+const defaultReader = { fontSize: 16, lineHeight: 1.85, theme: 'dark', font: 'sans' };
 const defaultGeneral = {
-  prompt: '', minReply: null, maxReply: null, assistantBubble: 'classic', userBubble: 'classic'
+  prompt: '', minReply: null, maxReply: null, assistantBubble: 'classic', userBubble: 'classic',
+  fontSize: 'default', fontFamily: 'default',
+  recentRounds: 4, temperature: null, topP: null, maxTokens: null,
+  ttsMode: 'system', ttsUrl: '', ttsModel: 'tts-1', ttsVoice: 'alloy', ttsSecret: '',
+  reader: defaultReader
 };
 const contextFields = { shortSummary: '短期总结', longSummary: '长期总结', prePrompt: '前置提示词' };
 
@@ -58,7 +67,9 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   data.roles ??= [];
   data.deletedRoleSources ??= [];
   data.books ??= [];
-  data.general = { ...defaultGeneral, ...data.general };
+  data.personas ??= [];
+  data.activePersonaId ??= null;
+  data.general = { ...defaultGeneral, ...data.general, reader: { ...defaultReader, ...data.general?.reader } };
 
   function update(change) {
     const next = structuredClone(data);
@@ -75,8 +86,10 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   }
 
   function snapshot() {
+    const { ttsSecret, ...generalPublic } = data.general;
     return {
       ...data,
+      general: { ...generalPublic, hasTtsKey: Boolean(ttsSecret) },
       books: data.books.map(({ chapters, ...book }) => ({ ...book, chapterCount: chapters.length })),
       profiles: data.profiles.map(({ secret, ...profile }) => ({ ...profile, hasApiKey: Boolean(secret) }))
     };
@@ -116,13 +129,38 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   }
 
   function saveGeneral(input) {
+    const ttsMode = input.ttsMode === 'api' ? 'api' : 'system';
+    const ttsUrl = field(input.ttsUrl ?? '', 'TTS 接口地址', 2048, false);
+    if (ttsUrl && !/^https?:\/\/[^/?#]+/i.test(ttsUrl)) throw new Error('TTS 接口地址须为有效的 HTTP 或 HTTPS 地址');
+    const ttsModel = field(input.ttsModel ?? 'tts-1', 'TTS 模型', 120, false) || 'tts-1';
+    const ttsVoice = field(input.ttsVoice ?? 'alloy', '默认音色', 100, false) || 'alloy';
+    const ttsKey = field(input.ttsKey ?? '', 'TTS API Key', 4096, false);
+    let ttsSecret = data.general.ttsSecret || '';
+    if (input.clearTtsKey) {
+      ttsSecret = '';
+    } else if (ttsKey) {
+      if (!encryption.isEncryptionAvailable()) throw new Error('系统密钥存储不可用，无法保存 TTS API Key');
+      ttsSecret = encryption.encrypt(ttsKey);
+    }
+
     const settings = {
-      prompt: field(input.prompt, '通用提示词', 24000, false),
+      prompt: field(input.prompt ?? '', '通用提示词', 24000, false),
       minReply: replyLimit(input.minReply, '最小回复字数'),
       maxReply: replyLimit(input.maxReply, '最大回复字数'),
       assistantBubble: input.assistantBubble ?? data.general.assistantBubble,
-      userBubble: input.userBubble ?? data.general.userBubble
+      userBubble: input.userBubble ?? data.general.userBubble,
+      fontSize: input.fontSize ?? data.general.fontSize,
+      fontFamily: input.fontFamily ?? data.general.fontFamily,
+      recentRounds: intInRange(input.recentRounds ?? data.general.recentRounds, '保留最近原文轮数', 0, 20, false),
+      temperature: floatInRange(input.temperature, 'Temperature', 0, 2),
+      topP: floatInRange(input.topP, 'Top-P', 0, 1),
+      maxTokens: intInRange(input.maxTokens, '最大输出 Token', 64, 32768, true),
+      ttsMode, ttsUrl, ttsModel, ttsVoice, ttsSecret,
+      reader: data.general.reader
     };
+    if (!fontSizes.includes(settings.fontSize) || !fontFamilies.includes(settings.fontFamily)) {
+      throw new Error('请选择有效的字号和字体');
+    }
     if (![settings.assistantBubble, settings.userBubble].every(style => bubbleStyles.includes(style))) {
       throw new Error('请选择有效的聊天气泡样式');
     }
@@ -130,6 +168,65 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       throw new Error('最小回复字数不能大于最大回复字数');
     }
     update(next => { next.general = settings; });
+  }
+
+  function saveReaderSettings(input) {
+    const fontSize = intInRange(input.fontSize ?? data.general.reader.fontSize, '字号', 13, 28, false);
+    const lineHeight = floatInRange(input.lineHeight ?? data.general.reader.lineHeight, '行距', 1.3, 2.6) ?? 1.85;
+    const theme = readerThemes.includes(input.theme) ? input.theme : data.general.reader.theme;
+    const font = readerFonts.includes(input.font) ? input.font : data.general.reader.font;
+    update(next => { next.general.reader = { fontSize, lineHeight, theme, font }; });
+  }
+
+  function requestTtsConfig() {
+    const g = data.general;
+    let key = '';
+    if (g.ttsSecret) {
+      try { key = encryption.decrypt(g.ttsSecret); } catch { throw new Error('无法读取 TTS API Key，请重新填写'); }
+    } else if (data.activeId) {
+      try { key = requestProfile(data.activeId).key; } catch {}
+    }
+    let url = g.ttsUrl;
+    if (!url && data.activeId) {
+      const active = getProfile(data.activeId);
+      if (active.format === 'chat' || active.format === 'responses') {
+        try {
+          const parsed = new URL(active.address);
+          const base = parsed.pathname.replace(/\/+$/, '');
+          url = parsed.origin + (base.endsWith('/audio/speech') ? base : base + '/audio/speech');
+        } catch {}
+      }
+    }
+    if (!url) throw new Error('请先在「通用设置」中填写 TTS 接口地址');
+    return { url, key, model: g.ttsModel || 'tts-1', voice: g.ttsVoice || 'alloy' };
+  }
+
+  function savePersona(input) {
+    const previous = input.id ? data.personas.find(item => item.id === input.id) : null;
+    if (input.id && !previous) throw new Error('用户人设不存在');
+    const persona = {
+      id: previous?.id ?? randomUUID(),
+      name: field(input.name, '人设名称', 60),
+      description: field(input.description, '人设设定', 6000)
+    };
+    update(next => {
+      if (previous) next.personas[next.personas.findIndex(item => item.id === persona.id)] = persona;
+      else next.personas.push(persona);
+      if (!next.activePersonaId) next.activePersonaId = persona.id;
+    });
+    return persona.id;
+  }
+
+  function deletePersona(id) {
+    update(next => {
+      next.personas = next.personas.filter(item => item.id !== id);
+      if (next.activePersonaId === id) next.activePersonaId = next.personas[0]?.id ?? null;
+    });
+  }
+
+  function activatePersona(id) {
+    if (id !== null && !data.personas.some(item => item.id === id)) throw new Error('用户人设不存在');
+    update(next => { next.activePersonaId = id; });
   }
 
   function saveContext(id, key, input) {
@@ -146,12 +243,21 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
 
   function saveRole(input) {
     const previous = input.id ? getRole(input.id) : null;
+    const alternateGreetings = input.alternateGreetings === undefined
+      ? previous?.alternateGreetings ?? []
+      : readGreetings(input.alternateGreetings);
+    const lorebook = input.lorebook === undefined
+      ? previous?.lorebook ?? []
+      : readLorebook(input.lorebook, randomUUID);
     const role = {
       id: previous?.id ?? randomUUID(),
       name: field(input.name, '角色名称', 60),
       description: field(input.description ?? '', '角色简介', 500, false),
       prompt: field(input.prompt, '角色设定', 24000),
       greeting: field(input.greeting ?? '', '开场白', 4000, false),
+      alternateGreetings,
+      lorebook,
+      voice: input.voice === undefined ? previous?.voice ?? '' : field(input.voice ?? '', '朗读音色', 100, false),
       tags: input.tags === undefined ? previous?.tags ?? [] : readTags(input.tags),
       favorite: previous?.favorite === true,
       pinned: previous?.pinned === true,
@@ -192,15 +298,75 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     editSession(id, session => { Object.assign(session, { title, tags }); });
   }
 
-  function newSession(roleId) {
+  function newSession(roleId, options = {}) {
     const now = Date.now();
     const session = { id: randomUUID(), messages: [], draft: '', updatedAt: now };
-    if (roleId !== undefined) {
+    if (roleId !== undefined && roleId !== null) {
       const role = getRole(roleId);
-      session.character = structuredClone(role);
+      const character = structuredClone(role);
+      const gIndex = Number(options?.greetingIndex ?? 0);
+      if (Number.isInteger(gIndex) && gIndex > 0 && character.alternateGreetings?.[gIndex - 1]) {
+        character.greeting = character.alternateGreetings[gIndex - 1];
+      }
+      session.character = character;
+    }
+    const personaId = options?.personaId !== undefined ? options.personaId : data.activePersonaId;
+    if (personaId) {
+      const persona = data.personas.find(item => item.id === personaId);
+      if (persona) session.persona = structuredClone(persona);
     }
     update(next => next.sessions.unshift(session));
     return session.id;
+  }
+
+  function referencedImageKeys() {
+    const keys = new Set();
+    const add = asset => { if (asset?.key) keys.add(asset.key); };
+    for (const role of data.roles) { add(role.cover); add(role.background); }
+    for (const session of data.sessions) { add(session.character?.cover); add(session.character?.background); }
+    for (const book of data.books) { add(book.cover); add(book.originalCover); }
+    return keys;
+  }
+
+  function exportBackupData() {
+    const { ttsSecret, ...generalPublic } = data.general;
+    return {
+      format: 'mnjs-backup',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      general: generalPublic,
+      personas: structuredClone(data.personas),
+      activePersonaId: data.activePersonaId,
+      roles: structuredClone(data.roles),
+      sessions: structuredClone(data.sessions),
+      books: structuredClone(data.books)
+    };
+  }
+
+  function importBackupData(backup, mode = 'merge') {
+    if (!backup || backup.format !== 'mnjs-backup') throw new Error('无效的 MNJS 备份文件');
+    const mergeById = (existing, incoming) => {
+      if (mode === 'replace') return structuredClone(incoming);
+      const map = new Map(existing.map(item => [item.id, item]));
+      for (const item of incoming) if (item?.id) map.set(item.id, structuredClone(item));
+      return [...map.values()];
+    };
+    update(next => {
+      if (Array.isArray(backup.roles)) next.roles = mergeById(next.roles, backup.roles);
+      if (Array.isArray(backup.sessions)) next.sessions = mergeById(next.sessions, backup.sessions);
+      if (Array.isArray(backup.books)) next.books = mergeById(next.books, backup.books);
+      if (Array.isArray(backup.personas)) next.personas = mergeById(next.personas, backup.personas);
+      if (mode === 'replace' && backup.activePersonaId !== undefined) next.activePersonaId = backup.activePersonaId;
+      if (backup.general && typeof backup.general === 'object') {
+        const { ttsSecret: _ignored, ...incomingGeneral } = backup.general;
+        next.general = {
+          ...next.general,
+          ...incomingGeneral,
+          ttsSecret: next.general.ttsSecret,
+          reader: { ...defaultReader, ...next.general.reader, ...incomingGeneral.reader }
+        };
+      }
+    });
   }
 
   function getSession(id) {
@@ -221,7 +387,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       ? source : messages.at(-1)?.summary;
     const session = {
       id: randomUUID(), messages, draft: selected?.role === 'user' ? selected.text : '', updatedAt: Date.now(),
-      character: source.character, prePrompt: source.prePrompt,
+      character: source.character, persona: source.persona, prePrompt: source.prePrompt,
       shortSummary: context?.shortSummary, longSummary: context?.longSummary
     };
     const branch = structuredClone(session);
@@ -261,10 +427,51 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   }
 
   return {
-    snapshot, update, getProfile, saveProfile, requestProfile, saveGeneral,
+    snapshot, update, getProfile, saveProfile, requestProfile, saveGeneral, saveReaderSettings, requestTtsConfig,
+    savePersona, deletePersona, activatePersona,
     saveContext, getRole, saveRole, deleteRole, newSession, getSession, branchSession, editSession,
-    getBook, addBook, editBook, deleteBook, setListingFlag, saveSessionDetails
+    getBook, addBook, editBook, deleteBook, setListingFlag, saveSessionDetails,
+    referencedImageKeys, exportBackupData, importBackupData
   };
+}
+
+function readGreetings(input) {
+  const list = Array.isArray(input) ? input : typeof input === 'string' ? input.split(/\n-{3,}\n/) : [];
+  return list.map(item => field(String(item ?? ''), '备用开场白', 4000, false)).filter(Boolean).slice(0, 12);
+}
+
+function readLorebook(input, randomUUID) {
+  if (!Array.isArray(input)) return [];
+  const entries = [];
+  for (const item of input.slice(0, 64)) {
+    if (!item || typeof item !== 'object') continue;
+    const rawKeys = Array.isArray(item.keys) ? item.keys.join(',') : String(item.keys ?? '');
+    const keys = [...new Set(rawKeys.split(/[,，、\n]/).map(k => k.trim()).filter(Boolean))].slice(0, 20);
+    const content = field(String(item.content ?? ''), '世界书内容', 4000, false);
+    if (!keys.length || !content) continue;
+    entries.push({ id: item.id || randomUUID(), keys, content, enabled: item.enabled !== false });
+  }
+  return entries;
+}
+
+function intInRange(input, label, min, max, nullable) {
+  if (input === '' || input === null || input === undefined) {
+    if (nullable) return null;
+    throw new Error(`${label}必须是 ${min} 至 ${max} 的整数`);
+  }
+  if ((typeof input === 'string' && !/^\d+$/.test(input.trim())) || !['string', 'number'].includes(typeof input)) {
+    throw new Error(`${label}必须是 ${min} 至 ${max} 的整数`);
+  }
+  const value = Number(input);
+  if (!Number.isInteger(value) || value < min || value > max) throw new Error(`${label}必须是 ${min} 至 ${max} 的整数`);
+  return value;
+}
+
+function floatInRange(input, label, min, max) {
+  if (input === '' || input === null || input === undefined) return null;
+  const value = Number(input);
+  if (!Number.isFinite(value) || value < min || value > max) throw new Error(`${label}必须是 ${min} 至 ${max} 之间的数字`);
+  return Math.round(value * 100) / 100;
 }
 
 function replyLimit(input, label) {

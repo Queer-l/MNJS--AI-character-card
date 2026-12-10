@@ -1,12 +1,11 @@
 const { app, BrowserWindow, ipcMain, safeStorage, dialog, nativeImage, protocol } = require('electron');
-const { spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
-const { createInterface } = require('node:readline');
 const fs = require('node:fs');
 const path = require('node:path');
 const { field, createStore } = require('./store.cjs');
 const { createWorkspace } = require('./workspace.cjs');
 const { importBundledRoles } = require('./role-pack.cjs');
+const { modelRequest, ttsRequest } = require('./model-client.cjs');
 
 let window;
 let workspace;
@@ -59,14 +58,62 @@ function saveAttachment(file) {
   return { name: field(file.name, 'JSON 文件名', 255), content };
 }
 
-async function saveText(filename, text) {
+async function saveText(filename, text, filterName = '文本文档', extensions = ['txt']) {
   const result = await dialog.showSaveDialog(window, {
     defaultPath: filename,
-    filters: [{ name: '文本文档', extensions: ['txt'] }]
+    filters: [{ name: filterName, extensions }]
   });
   if (result.canceled) return false;
   await fs.promises.writeFile(result.filePath, text, 'utf8');
   return true;
+}
+
+async function saveBinary(filename, bytes, filterName = '文件', extensions = ['bin']) {
+  const result = await dialog.showSaveDialog(window, {
+    defaultPath: filename,
+    filters: [{ name: filterName, extensions }]
+  });
+  if (result.canceled) return false;
+  await fs.promises.writeFile(result.filePath, Buffer.from(bytes));
+  return true;
+}
+
+function readImageBytes(key) {
+  if (!/^[a-f0-9]{64}\.(png|jpg)$/.test(key)) return null;
+  const target = path.join(assetDirectory, key);
+  if (!fs.existsSync(target)) return null;
+  const buf = fs.readFileSync(target);
+  return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+}
+
+function writeImageBytes(key, bytes) {
+  if (!/^[a-f0-9]{64}\.(png|jpg)$/.test(key)) return;
+  const target = path.join(assetDirectory, key);
+  if (fs.existsSync(target)) return;
+  const temp = target + '.tmp';
+  try {
+    fs.writeFileSync(temp, Buffer.from(bytes));
+    fs.renameSync(temp, target);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
+}
+
+function cleanupUnusedImages(referencedKeys) {
+  let removed = 0;
+  let freedBytes = 0;
+  for (const name of fs.readdirSync(assetDirectory)) {
+    if (!/^[a-f0-9]{64}\.(png|jpg)$/.test(name)) continue;
+    if (referencedKeys.has(name)) continue;
+    const full = path.join(assetDirectory, name);
+    try {
+      const stat = fs.statSync(full);
+      fs.rmSync(full, { force: true });
+      removed++;
+      freedBytes += stat.size;
+    } catch {}
+  }
+  return { removed, freedBytes };
 }
 
 function serveRoleImage(request) {
@@ -80,42 +127,6 @@ function serveRoleImage(request) {
   } catch {
     return new Response(null, { status: 404 });
   }
-}
-
-function modelRequest(payload, timeout) {
-  const process = spawn('java', ['-Dfile.encoding=UTF-8', '-cp', path.join(__dirname, '../.build'), 'com.dzmm.workbench.ModelEngine'], {
-    stdio: ['pipe', 'pipe', 'ignore'],
-    windowsHide: true
-  });
-  const lines = createInterface({ input: process.stdout });
-  let finish;
-  let complete = false;
-  const result = new Promise((resolve, reject) => {
-    finish = (error, value) => {
-      if (complete) return;
-      complete = true;
-      clearTimeout(timer);
-      lines.close();
-      process.kill();
-      if (error) reject(new Error(error));
-      else resolve(value);
-    };
-    const timer = setTimeout(() => finish('请求超时'), timeout);
-    process.once('error', () => finish('无法启动 Java 引擎，请检查 Java 安装'));
-    process.once('close', () => finish('Java 引擎已退出'));
-    process.stdin.on('error', () => finish('无法向 Java 引擎发送请求'));
-    lines.on('line', line => {
-      try {
-        const event = JSON.parse(line);
-        if (event.type === 'done') finish(null, event.text || '');
-        else if (event.type === 'error') finish(event.message);
-      } catch {
-        finish('Java 引擎响应无法解析');
-      }
-    });
-    process.stdin.end(JSON.stringify(payload) + '\n', 'utf8');
-  });
-  return { result, cancel: () => finish('已停止生成') };
 }
 
 function handle(name, action) {
@@ -147,7 +158,10 @@ if (!app.requestSingleInstanceLock()) {
     protocol.handle('role-image', serveRoleImage);
     const store = createStore(path.join(directory, 'workspace.json'), safeStorage);
     importBundledRoles(store, assetDirectory);
-    workspace = createWorkspace({ store, modelRequest, saveImage, saveAttachment, saveText, notify });
+    workspace = createWorkspace({
+      store, modelRequest, saveImage, saveAttachment, saveText, saveBinary,
+      readImageBytes, writeImageBytes, cleanupUnusedImages, ttsRequest, notify
+    });
     workspace.register(handle);
     window = new BrowserWindow({
       title: 'MNJS（模拟角色）',
