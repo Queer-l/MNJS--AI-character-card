@@ -12,4 +12,4 @@ Android 版支持角色编辑和删除、封面与聊天背景、JSON 设定附�
 .\android\build.ps1 -SdkRoot 'C:\path\to\Android\Sdk'
 ```
 
-脚本读取 `desktop` 下的页面、会话逻辑和模型协议。首次安装从空角色列表开始。本地构建可加 `-IncludeLocalRoles`，按 `starter-roles.json` 导入已有角色。构建生成 `android/MNJS-android.apk`，使用本地调试密钥签名。保留 `android/.build/debug.p12`，后续签名相同的 APK 可以覆盖安装。
+脚本读取 `desktop` 下的页面、会话逻辑和模型协议。本地构建和发布版首次安装均从空角色列表开始。构建生成 `android/MNJS-android.apk`，使用本地调试密钥签名。保留 `android/.build/debug.p12`，后续签名相同的 APK 可以覆盖安装。

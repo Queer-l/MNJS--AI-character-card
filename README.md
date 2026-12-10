@@ -19,11 +19,15 @@ MNJS 是一款 AI 角色对话应用，支持创建和编辑角色卡、设置�
 
 在对话页选择「导出为小说」即可把小说加入「书架」。首章收录设定与开场白，随后默认每 10 轮对话一章。书架支持分章阅读、修改书名和封面、删除和保存为 TXT。
 
+书架还支持从原对话续更并记住阅读章节。阅读时可修改章名，保存 TXT 会包含整本小说的最新内容。
+
+角色卡和对话可以搜索、收藏、置顶和重命名。长按聊天消息（Windows 也可右键）可重新生成回复或分出新对话。编辑用户消息后可重试，同一轮的多个回复候选可在气泡下方切换。
+
 ## 本机数据
 
 角色卡、会话、草稿和模型配置保存在各设备的应用数据目录中。`workspace.json` 保存工作区数据，`role-images/` 保存角色图片。API Key 在 Windows 上由 Electron `safeStorage` 加密，在 Android 上由 Android Keystore 加密。换设备后请重新填写 API Key。
 
-Git 会忽略本机的 `desktop/role-packs/`、`android/starter-roles.json`、`role-images/`、`workspace.json` 及其备份。公开发布包从空角色列表启动，现有角色卡保留在本机。
+Git 会忽略本机的 `desktop/role-packs/`、`android/starter-roles.json`、`role-images/`、`workspace.json` 及其备份。安卓 APK 和 Windows 便携包首次运行均从空角色列表开始。桌面端从源码启动时会自动导入本机已有的角色包。
 
 ## 从源码运行与构建
 

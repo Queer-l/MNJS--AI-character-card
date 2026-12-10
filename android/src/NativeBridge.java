@@ -61,25 +61,13 @@ final class NativeBridge {
                     write(workspace, ((String) Json.parse(raw)).getBytes(StandardCharsets.UTF_8));
                     yield "{}";
                 }
-                case "pack" -> {
-                    try (var file = context.getAssets().open("roles/roles.json")) {
-                        yield value(new String(readBytes(file), StandardCharsets.UTF_8));
-                    }
-                }
                 case "encrypt" -> value(encrypt((String) Json.parse(raw)));
                 case "decrypt" -> value(decrypt((String) Json.parse(raw)));
-                case "bundledImage" -> {
-                    String path = (String) Json.parse(raw);
-                    if (!path.matches("images/\\d+\\.png")) throw new IOException("角色封面路径无效");
-                    try (var file = context.getAssets().open("roles/" + path)) {
-                        yield value(writeImage(readBytes(file), path.substring("images/".length()), ".png"));
-                    }
-                }
                 default -> throw new IOException("无效请求");
             };
         } catch (Exception error) {
             String message = switch (action) {
-                case "read", "write", "pack" -> "无法读取或保存本地工作台数据";
+                case "read", "write" -> "无法读取或保存本地工作台数据";
                 case "encrypt", "decrypt" -> "无法访问系统密钥存储";
                 default -> "无法保存角色图片";
             };
@@ -149,14 +137,6 @@ final class NativeBridge {
             if (workspace.getBaseFile().exists()) throw error;
             return "{\"value\":null}";
         }
-    }
-
-    private static byte[] readBytes(InputStream input) throws IOException {
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        byte[] buffer = new byte[8192];
-        int count;
-        while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
-        return output.toByteArray();
     }
 
     private static String value(Object value) {

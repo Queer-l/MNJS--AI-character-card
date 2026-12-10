@@ -8,6 +8,10 @@ const defaultGeneral = {
 };
 const contextFields = { shortSummary: '短期总结', longSummary: '长期总结', prePrompt: '前置提示词' };
 
+function readTags(input) {
+  return [...new Set(field(input, '标签', 400, false).split(/[,，、\n]/).map(tag => tag.trim()).filter(Boolean))];
+}
+
 function field(value, label, limit, required = true) {
   if (typeof value !== 'string') throw new Error(`${label}格式有误`);
   const result = value.trim();
@@ -148,6 +152,9 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       description: field(input.description ?? '', '角色简介', 500, false),
       prompt: field(input.prompt, '角色设定', 24000),
       greeting: field(input.greeting ?? '', '开场白', 4000, false),
+      tags: input.tags === undefined ? previous?.tags ?? [] : readTags(input.tags),
+      favorite: previous?.favorite === true,
+      pinned: previous?.pinned === true,
       cover: input.cover === undefined ? previous?.cover ?? null : input.cover,
       background: input.background === undefined ? previous?.background ?? null : input.background,
       attachment: input.attachment === undefined ? previous?.attachment ?? null : input.attachment
@@ -171,6 +178,20 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     });
   }
 
+  function setListingFlag(type, id, key) {
+    if (!['roles', 'sessions'].includes(type) || !['favorite', 'pinned'].includes(key)) {
+      throw new Error('无效的列表操作');
+    }
+    const item = type === 'roles' ? getRole(id) : getSession(id);
+    update(next => { next[type].find(entry => entry.id === id)[key] = !item[key]; });
+  }
+
+  function saveSessionDetails(id, input) {
+    const title = field(input.title, '对话名称', 80, false);
+    const tags = readTags(input.tags);
+    editSession(id, session => { Object.assign(session, { title, tags }); });
+  }
+
   function newSession(roleId) {
     const now = Date.now();
     const session = { id: randomUUID(), messages: [], draft: '', updatedAt: now };
@@ -179,6 +200,33 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       session.character = structuredClone(role);
     }
     update(next => next.sessions.unshift(session));
+    return session.id;
+  }
+
+  function getSession(id) {
+    const session = data.sessions.find(item => item.id === id);
+    if (!session) throw new Error('会话不存在');
+    return session;
+  }
+
+  function branchSession(id, index, change) {
+    const source = getSession(id);
+    const selected = source.messages[index];
+    if (!Number.isInteger(index) || (!selected && !(index === -1 && source.character?.greeting))) {
+      throw new Error('消息不存在');
+    }
+    const end = index + (selected?.role === 'assistant' ? 1 : 0);
+    const messages = source.messages.slice(0, Math.max(0, end));
+    const context = messages.length && messages.length === source.messages.length
+      ? source : messages.at(-1)?.summary;
+    const session = {
+      id: randomUUID(), messages, draft: selected?.role === 'user' ? selected.text : '', updatedAt: Date.now(),
+      character: source.character, prePrompt: source.prePrompt,
+      shortSummary: context?.shortSummary, longSummary: context?.longSummary
+    };
+    const branch = structuredClone(session);
+    change?.(branch);
+    update(next => next.sessions.unshift(branch));
     return session.id;
   }
 
@@ -214,7 +262,8 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
 
   return {
     snapshot, update, getProfile, saveProfile, requestProfile, saveGeneral,
-    saveContext, getRole, saveRole, deleteRole, newSession, editSession, getBook, addBook, editBook, deleteBook
+    saveContext, getRole, saveRole, deleteRole, newSession, getSession, branchSession, editSession,
+    getBook, addBook, editBook, deleteBook, setListingFlag, saveSessionDetails
   };
 }
 

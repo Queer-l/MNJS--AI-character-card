@@ -7,10 +7,7 @@ const source = (...parts) => path.join(root, 'desktop', ...parts);
 const read = file => fs.readFileSync(file, 'utf8');
 const write = (file, text) => fs.writeFileSync(path.join(output, file), text);
 const web = path.join(output, 'web');
-const roles = path.join(output, 'roles');
-const rolePack = source('role-packs', 'dzmm-popular');
 fs.mkdirSync(web, { recursive: true });
-fs.mkdirSync(roles, { recursive: true });
 
 let html = read(source('src', 'index.html'));
 html = html.replace('img-src \'self\' role-image:', 'img-src \'self\'')
@@ -35,16 +32,3 @@ write('web/platform.js', [
   platform,
   '})();'
 ].join('\n'));
-
-let pack = { roles: [] };
-if (process.argv[3] === '--include-local-roles') {
-  pack = JSON.parse(read(path.join(rolePack, 'roles.json')));
-  const selected = new Set(JSON.parse(read(path.join(__dirname, 'starter-roles.json'))));
-  pack.roles = pack.roles.filter(role => selected.has(role.source.id));
-  if (pack.roles.length !== selected.size) throw new Error('A selected role was not found in the desktop pack');
-  fs.mkdirSync(path.join(roles, 'images'), { recursive: true });
-  for (const role of pack.roles) {
-    if (role.cover) fs.copyFileSync(path.join(rolePack, role.cover), path.join(roles, role.cover));
-  }
-}
-write('roles/roles.json', JSON.stringify(pack));

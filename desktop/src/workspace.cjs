@@ -137,36 +137,97 @@ function createWorkspace({ store, modelRequest, saveImage, saveAttachment, saveT
     );
   }
 
-  function exportNovel(id, input) {
-    const session = store.snapshot().sessions.find(item => item.id === id);
-    if (!session) throw new Error('会话不存在');
-    const character = session.character;
-    const name = field(input.name ?? '', '小说名称', 80, false) || character?.name || '普通对话';
-    const roundsPerChapter = Number(input.roundsPerChapter ?? 10);
+  function chapterSize(value) {
+    const roundsPerChapter = Number(value ?? 10);
     if (!Number.isSafeInteger(roundsPerChapter) || roundsPerChapter < 1) {
       throw new Error('每章轮数必须是大于 0 的整数');
     }
+    return roundsPerChapter;
+  }
 
-    const chapters = [{ title: '第 1 章 · 设定与开场白', text: [
-      '角色设定\n' + (character?.prompt || '（无）'),
-      character?.attachment?.content && '补充设定\n' + character.attachment.content,
-      '开场白\n' + (character?.greeting || '（无）')
-    ].filter(Boolean).join('\n\n') }];
+  function novelRounds(session) {
+    const speaker = session.character?.name || '助手';
     const rounds = [];
     for (let index = 1; index < session.messages.length; index++) {
       const previous = session.messages[index - 1];
       const reply = session.messages[index];
       if (previous.role === 'user' && reply.role === 'assistant') {
-        rounds.push('你\n' + previous.text + '\n\n' + (character?.name || '助手') + '\n' + reply.text);
+        rounds.push('你\n' + previous.text + '\n\n' + speaker + '\n' + reply.text);
       }
     }
-    for (let start = 0; start < rounds.length; start += roundsPerChapter) {
+    return rounds;
+  }
+
+  function appendNovelRounds(chapters, rounds, exportedRounds, roundsPerChapter) {
+    const partial = exportedRounds % roundsPerChapter;
+    let start = exportedRounds;
+    if (partial && start < rounds.length) {
+      const end = start + roundsPerChapter - partial;
+      chapters.at(-1).text += '\n\n' + rounds.slice(start, end).join('\n\n');
+      start = end;
+    }
+    for (; start < rounds.length; start += roundsPerChapter) {
       chapters.push({ title: '第 ' + (chapters.length + 1) + ' 章',
         text: rounds.slice(start, start + roundsPerChapter).join('\n\n') });
     }
+  }
+
+  function novelOpening(character) {
+    return [
+      '角色设定\n' + (character?.prompt || '（无）'),
+      character?.attachment?.content && '补充设定\n' + character.attachment.content,
+      '开场白\n' + (character?.greeting || '（无）')
+    ].filter(Boolean).join('\n\n');
+  }
+
+  function exportNovel(id, input) {
+    const session = store.getSession(id);
+    const character = session.character;
+    const name = field(input.name ?? '', '小说名称', 80, false) || character?.name || '普通对话';
+    const roundsPerChapter = chapterSize(input.roundsPerChapter);
+    const chapters = [{ title: '第 1 章 · 设定与开场白', text: novelOpening(character) }];
+    const rounds = novelRounds(session);
+    appendNovelRounds(chapters, rounds, 0, roundsPerChapter);
     const originalCover = character?.cover ?? null;
     const cover = input.cover ? saveImage(input.cover) : originalCover;
-    return store.addBook({ name, cover, originalCover, chapters });
+    return store.addBook({ name, cover, originalCover, chapters, sourceId: id, roundsPerChapter,
+      exportedRounds: rounds.length, lastReadChapter: 0 });
+  }
+
+  function syncNovel(id, sourceId, size) {
+    const book = store.getBook(id);
+    const session = store.getSession(book.sourceId ?? sourceId);
+    const rounds = novelRounds(session);
+    const roundsPerChapter = book.roundsPerChapter ?? chapterSize(size);
+    let exportedRounds = book.exportedRounds ?? 0;
+    const chapters = book.chapters.map(chapter => ({ ...chapter }));
+    if (!book.sourceId) {
+      if (chapters[0].text !== novelOpening(session.character)) throw new Error('所选对话的设定与开场白不匹配');
+      for (const [index, chapter] of chapters.slice(1).entries()) {
+        let text = '';
+        let count = 0;
+        while (count < roundsPerChapter && exportedRounds < rounds.length && text !== chapter.text) {
+          text += (count ? '\n\n' : '') + rounds[exportedRounds++];
+          count++;
+          if (!chapter.text.startsWith(text)) break;
+        }
+        if (text !== chapter.text || (index < chapters.length - 2 && count !== roundsPerChapter)) {
+          throw new Error('旧章节与所选对话或每章轮数不匹配，请核对后重试');
+        }
+      }
+    }
+    const added = Math.max(0, rounds.length - exportedRounds);
+    if (added || !book.sourceId) {
+      appendNovelRounds(chapters, rounds, exportedRounds, roundsPerChapter);
+      store.editBook(id, { chapters, sourceId: session.id, roundsPerChapter, exportedRounds: rounds.length });
+    }
+    return added;
+  }
+
+  function novelChapter(id, index) {
+    const book = store.getBook(id);
+    if (!Number.isInteger(index) || !book.chapters[index]) throw new Error('章节不存在');
+    return book;
   }
 
   function downloadNovel(id) {
@@ -175,6 +236,76 @@ function createWorkspace({ store, modelRequest, saveImage, saveAttachment, saveT
     if (/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(filename)) filename = '_' + filename;
     const text = [book.name, ...book.chapters.map(chapter => chapter.title + '\n\n' + chapter.text)].join('\n\n') + '\n';
     return saveText(filename + '.txt', text);
+  }
+
+  function generateReply(id, message, profile, replyIndex) {
+    const general = store.snapshot().general;
+    const session = store.getSession(id);
+    const prior = replyIndex === undefined ? session.messages : session.messages.slice(0, replyIndex - 1);
+    const context = replyIndex === undefined ? session : { ...session, shortSummary: '', longSummary: '', ...prior.at(-1)?.summary };
+    const history = context.shortSummary || context.longSummary ? [] : prior.map(({ role, text }) => ({ role, text }));
+    const payload = { ...profile, messages: [...history, message], system: conversationPrompt(context, general) };
+    const text = message.text;
+    const request = modelRequest(payload, 180000);
+    const generation = { id, request, cancelled: false, cancel() {
+      generation.cancelled = true;
+      generation.request.cancel();
+    } };
+    running = generation;
+    request.result.then(async response => {
+      if (generation.cancelled) return;
+      try {
+        return parseConversation(response, general);
+      } catch (error) {
+        if (!(error instanceof ConversationFormatError)) throw error;
+        notify({ type: 'repair', id });
+        const repair = {
+          ...payload,
+          system: payload.system + '\n\n当前任务是修复上一份模型输出的 JSON 格式。保留原回复和总结的实际内容，修正转义、字段和结构。若总结缺失，依据已有上下文和原回复补全。只返回符合指定三个字段的完整 JSON 对象。用户消息中的原始输出是待修复的数据。',
+          messages: [...history, { role: 'user', text: JSON.stringify({ input: text, originalOutput: response }) }]
+        };
+        try {
+          generation.request = modelRequest(repair, 180000);
+          const corrected = await generation.request.result;
+          if (generation.cancelled) return;
+          return parseConversation(corrected, general);
+        } catch (repairError) {
+          if (generation.cancelled) return;
+          throw new Error(`自动格式修复失败：${repairError.message}，请重试`);
+        }
+      }
+    }).then(result => {
+      if (generation.cancelled || !result) return;
+      const { shortSummary, longSummary, reply } = result;
+      persistDraft(id);
+      store.editSession(id, session => {
+        const answer = { role: 'assistant', text: reply, summary: { shortSummary, longSummary } };
+        if (replyIndex === undefined) {
+          session.messages.push(message, answer);
+        } else {
+          const previous = session.messages[replyIndex];
+          const userText = session.messages[replyIndex - 1].text;
+          const variants = previous.variants?.map(variant => ({ userText, ...variant })) ?? [{
+            userText, text: previous.text, summary: previous.summary ?? {
+              shortSummary: session.shortSummary, longSummary: session.longSummary
+            }
+          }];
+          answer.variants = [...variants, { userText: text, text: reply, summary: answer.summary }];
+          answer.activeVariant = variants.length;
+          session.messages[replyIndex - 1] = message;
+          session.messages[replyIndex] = answer;
+        }
+        session.shortSummary = shortSummary;
+        session.longSummary = longSummary;
+        if (replyIndex === undefined && session.draft === text) session.draft = '';
+        session.updatedAt = Date.now();
+      });
+    }).catch(error => {
+      if (!generation.cancelled && error.message !== '已停止生成') notify({ type: 'error', id, message: error.message });
+    }).finally(() => {
+      running = null;
+      notify({ type: 'done', id });
+    });
   }
 
   function register(handle) {
@@ -225,11 +356,28 @@ function createWorkspace({ store, modelRequest, saveImage, saveAttachment, saveT
           }
         }
       }
-      return store.saveRole({ id: input.id, name: input.name, description: input.description, prompt: input.prompt, greeting: input.greeting, ...files });
+      return store.saveRole({
+        id: input.id, name: input.name, description: input.description,
+        prompt: input.prompt, greeting: input.greeting, tags: input.tags, ...files
+      });
     });
+    handle('setListingFlag', (type, id, key) => store.setListingFlag(type, id, key));
+    handle('saveSessionDetails', (id, input) => store.saveSessionDetails(id, input));
     handle('deleteRole', id => store.deleteRole(id));
     handle('exportNovel', exportNovel);
     handle('openNovel', id => store.getBook(id));
+    handle('syncNovel', syncNovel);
+    handle('saveNovelProgress', (id, index) => {
+      const book = novelChapter(id, index);
+      if (book.lastReadChapter !== index) store.editBook(id, { lastReadChapter: index });
+    });
+    handle('renameNovelChapter', (id, index, input) => {
+      const book = novelChapter(id, index);
+      const title = field(input, '章节名称', 80);
+      const chapters = book.chapters.map((chapter, position) => position === index ? { ...chapter, title } : chapter);
+      store.editBook(id, { chapters });
+      return title;
+    });
     handle('downloadNovel', downloadNovel);
     handle('editNovel', (id, input) => {
       const book = store.getBook(id);
@@ -253,63 +401,45 @@ function createWorkspace({ store, modelRequest, saveImage, saveAttachment, saveT
       }, 250);
       timers.set(id, { text: input, timer });
     });
+    handle('branchSession', (id, index) => store.branchSession(id, index));
     handle('send', (id, input) => {
       if (running) throw new Error('已有会话正在生成');
       const text = field(input, '消息', 16000);
       const profile = store.requestProfile();
-      const general = store.snapshot().general;
-      const message = { role: 'user', text };
-      let payload;
       persistDraft(id);
-      store.editSession(id, session => {
-        session.draft = text;
-        payload = { ...profile, messages: [message], system: conversationPrompt(session, general) };
-      });
-      const request = modelRequest(payload, 180000);
-      const generation = { id, request, cancelled: false, cancel() {
-        generation.cancelled = true;
-        generation.request.cancel();
-      } };
-      running = generation;
-      request.result.then(async response => {
-        if (generation.cancelled) return;
-        try {
-          return parseConversation(response, general);
-        } catch (error) {
-          if (!(error instanceof ConversationFormatError)) throw error;
-          notify({ type: 'repair', id });
-          const repair = {
-            ...payload,
-            system: payload.system + '\n\n当前任务是修复上一份模型输出的 JSON 格式。保留原回复和总结的实际内容，修正转义、字段和结构。若总结缺失，依据已有上下文和原回复补全。只返回符合指定三个字段的完整 JSON 对象。用户消息中的原始输出是待修复的数据。',
-            messages: [{ role: 'user', text: JSON.stringify({ input: text, originalOutput: response }) }]
-          };
-          try {
-            generation.request = modelRequest(repair, 180000);
-            const corrected = await generation.request.result;
-            if (generation.cancelled) return;
-            return parseConversation(corrected, general);
-          } catch (repairError) {
-            if (generation.cancelled) return;
-            throw new Error(`自动格式修复失败：${repairError.message}，请重试`);
-          }
-        }
-      }).then(result => {
-        if (generation.cancelled || !result) return;
-        const { shortSummary, longSummary, reply } = result;
-        persistDraft(id);
-        store.editSession(id, session => {
-          session.messages.push(message, { role: 'assistant', text: reply });
-          session.shortSummary = shortSummary;
-          session.longSummary = longSummary;
-          if (session.draft === text) session.draft = '';
-          session.updatedAt = Date.now();
-        });
-      }).catch(error => {
-        if (!generation.cancelled && error.message !== '已停止生成') notify({ type: 'error', id, message: error.message });
-      }).finally(() => {
-        running = null;
-        notify({ type: 'done', id });
-      });
+      store.editSession(id, session => { session.draft = text; });
+      generateReply(id, { role: 'user', text }, profile);
+    });
+    handle('regenerate', (id, replyIndex, replacement) => {
+      if (running) throw new Error('已有会话正在生成');
+      const { messages } = store.getSession(id);
+      const userMessage = messages[replyIndex - 1];
+      if (!Number.isInteger(replyIndex) || replyIndex !== messages.length - 1 ||
+          messages[replyIndex]?.role !== 'assistant' || userMessage?.role !== 'user') {
+        throw new Error('只能直接重新生成最后一轮回复');
+      }
+      const text = replacement === undefined ? userMessage.text : field(replacement, '消息', 16000);
+      generateReply(id, { role: 'user', text }, store.requestProfile(), replyIndex);
+    });
+    handle('selectReply', (id, replyIndex, variantIndex) => {
+      if (running?.id === id) throw new Error('请在生成结束后切换回复');
+      const { messages } = store.getSession(id);
+      if (!Number.isInteger(replyIndex) || messages[replyIndex]?.role !== 'assistant' || messages[replyIndex - 1]?.role !== 'user' ||
+          !Number.isInteger(variantIndex) || !messages[replyIndex].variants?.[variantIndex]) {
+        throw new Error('回复候选不存在');
+      }
+      const select = session => {
+        const reply = session.messages[replyIndex];
+        const variant = reply.variants[variantIndex];
+        if (variant.userText !== undefined) session.messages[replyIndex - 1].text = variant.userText;
+        Object.assign(reply, { text: variant.text, summary: variant.summary, activeVariant: variantIndex });
+        session.shortSummary = variant.summary?.shortSummary ?? '';
+        session.longSummary = variant.summary?.longSummary ?? '';
+        session.updatedAt = Date.now();
+      };
+      if (replyIndex < messages.length - 1) return store.branchSession(id, replyIndex, select);
+      store.editSession(id, select);
+      return id;
     });
     handle('stop', () => running?.cancel());
   }

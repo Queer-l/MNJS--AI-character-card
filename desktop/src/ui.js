@@ -15,8 +15,10 @@ let sessionId = null;
 let generation = null;
 let stateVersion = 0;
 let noticeTimer;
+let messagePress;
 const tests = new Map();
 const invalidRoleReplies = new WeakMap();
+const listFilters = { roles: { query: '', favorites: false }, role: { query: '', favorites: false }, recent: { query: '', favorites: false } };
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
 const imageAccept = desktop.roleImageAccept ?? '.png,.jpg,.jpeg';
 const roleFiles = [
@@ -59,6 +61,7 @@ function go(next) {
 
 function render() {
   const profileScroll = view.querySelector('.profile-list')?.scrollTop ?? 0;
+  const chapterScroll = view.querySelector('.chapter-content')?.scrollTop ?? 0;
   const active = activeProfile();
   statusButton.innerHTML = `<span class="signal ${active ? 'connected' : ''}"></span><span><strong>${escape(active?.name ?? '离线模式')}</strong><small>${active ? '当前模型配置' : '配置模型以开始生成'}</small></span><span class="arrow">›</span>`;
   for (const button of document.querySelectorAll('.nav-item')) {
@@ -70,6 +73,7 @@ function render() {
   view.innerHTML = ({ roles: rolesPage, role: rolePage, recent: recentPage, chat: chatPage,
     shelf: shelfPage, novel: novelPage, mine: minePage })[page]();
   if (page === 'mine') view.querySelector('.profile-list').scrollTop = profileScroll;
+  if (page === 'novel') view.querySelector('.chapter-content').scrollTop = chapterScroll;
   if (page === 'chat') scrollChat();
 }
 
@@ -88,14 +92,49 @@ function portrait(role) {
   return `<span class="portrait">${roleImage(role?.cover, 'portrait-image') || `<span aria-hidden="true">${escape(Array.from(role?.name || '聊')[0])}</span>`}</span>`;
 }
 
+function sessionTitle(session) {
+  return session.title || session.messages.find(message => message.role === 'user')?.text || '新对话';
+}
+
+function listControls(placeholder) {
+  const filter = listFilters[page];
+  return `<div class="actions list-controls">
+    <input type="search" id="list-query" aria-label="${placeholder}" placeholder="${placeholder}" value="${escape(filter.query)}">
+    <label class="check"><input type="checkbox" id="list-favorites" ${filter.favorites ? 'checked' : ''}>只看收藏</label>
+  </div>`;
+}
+
+function matchesList(item, values) {
+  const { query, favorites } = listFilters[page];
+  const term = query.trim().toLowerCase();
+  return (!favorites || item.favorite) && (!term || values.some(value => value?.toLowerCase().includes(term)));
+}
+
+function pinnedFirst(left, right) {
+  return Number(Boolean(right.pinned)) - Number(Boolean(left.pinned));
+}
+
+function listingMarks(item) {
+  return [item.pinned && '置顶', item.favorite && '收藏'].filter(Boolean).join(' · ');
+}
+
+function tagText(item) {
+  return (item.tags ?? []).join('、');
+}
+
 function sessionList(sessions) {
-  if (!sessions.length) return '<div class="empty">还没有对话</div>';
-  return `<div class="task-list">${[...sessions].sort((left, right) => (right.updatedAt || 0) - (left.updatedAt || 0)).map(session => {
-    const title = session.messages.find(message => message.role === 'user')?.text || '新对话';
+  const matches = sessions.filter(session => matchesList(session, [
+    sessionTitle(session), session.character?.name, session.character?.greeting,
+    ...(session.tags ?? []), ...(session.character?.tags ?? []), ...session.messages.map(message => message.text),
+    ...roleSearchTerms(session.character?.id)
+  ]));
+  if (!matches.length) return `<div class="empty">${sessions.length ? '没有符合条件的对话' : '还没有对话'}</div>`;
+  return `<div class="task-list">${matches.sort((left, right) => pinnedFirst(left, right) || (right.updatedAt || 0) - (left.updatedAt || 0)).map(session => {
+    const title = sessionTitle(session);
     const lastMessage = session.messages.at(-1)?.text || session.character?.greeting || '等待第一条消息';
     return `<button class="task-row" data-action="session-open" data-id="${escape(session.id)}">
       ${portrait(session.character)}<span class="task-text"><strong>${escape(title.slice(0, 70))}</strong>
-      <small>${escape(session.character?.name || '模型聊天')} · ${escape(lastMessage.slice(0, 100))}</small></span>
+      <small>${escape([listingMarks(session), tagText(session), session.character?.name || '模型聊天', lastMessage.slice(0, 100)].filter(Boolean).join(' · '))}</small></span>
       ${session.updatedAt ? `<time>${dateFormat.format(session.updatedAt)}</time>` : ''}<span aria-hidden="true">›</span>
     </button>`;
   }).join('')}</div>`;
@@ -103,11 +142,21 @@ function sessionList(sessions) {
 
 function rolesPage() {
   return `<header class="page-header"><h1>角色卡</h1><button class="primary" data-action="role-new">＋ 创建角色卡</button></header>
-    ${data.roles.length ? `<div class="role-grid">${data.roles.map(role => `
+    ${listControls('搜索角色名称、标签或设定')}<div id="list-results">${roleList()}</div>`;
+}
+
+function roleList() {
+  const roles = data.roles.filter(role => matchesList(role, [role.name, role.description, role.prompt, role.greeting, ...(role.tags ?? [])]));
+  return roles.length ? `<div class="role-grid">${roles.sort(pinnedFirst).map(role => `
       <button class="role-card" data-action="role-open" data-id="${escape(role.id)}">
         ${portrait(role)}<span class="card-caption"><strong>${escape(role.name)}</strong>
-        <span>${escape(role.description || '查看角色介绍')}</span></span>
-      </button>`).join('')}</div>` : '<div class="empty">创建你的第一张角色卡，填写角色设定和开场白。</div>'}`;
+        <span>${escape([listingMarks(role), tagText(role), role.description || '查看角色介绍'].filter(Boolean).join(' · '))}</span></span>
+      </button>`).join('')}</div>` : `<div class="empty">${data.roles.length ? '没有符合条件的角色卡' : '创建你的第一张角色卡，填写角色设定和开场白。'}</div>`;
+}
+
+function roleSearchTerms(id) {
+  const role = id && data.roles.find(item => item.id === id);
+  return role ? [role.name, ...(role.tags ?? [])] : [];
 }
 
 function rolePage() {
@@ -119,6 +168,7 @@ function rolePage() {
       <h1>${escape(role.name)}</h1>${role.description ? `<p>${escape(role.description)}</p>` : ''}
       <div class="actions"><button class="primary" data-action="session-new" data-id="${escape(role.id)}">开始对话</button>
       <button data-action="role-edit" data-id="${escape(role.id)}">编辑角色卡</button>
+      ${listingButtons('roles', role)}
       <button class="danger" data-action="role-delete" data-id="${escape(role.id)}">删除角色卡</button></div>
     </div></section>
     ${role.source ? `<details class="character-setting"><summary>来源与适配说明</summary>
@@ -129,12 +179,18 @@ function rolePage() {
     ${role.greeting ? `<details class="character-setting"><summary>开场白</summary><p>${escape(role.greeting)}</p></details>` : ''}
     ${role.attachment ? `<details class="character-setting"><summary>JSON 设定文件 · ${escape(role.attachment.name)}</summary><pre>${escape(role.attachment.content)}</pre></details>` : ''}
     ${role.background ? `<details class="character-setting"><summary>聊天背景</summary>${roleImage(role.background, 'background-preview')}</details>` : ''}
-    <h2 class="task-heading">角色对话</h2>${sessionList(sessions)}`;
+    <h2 class="task-heading">角色对话</h2>${listControls('搜索该角色的对话')}
+    <div id="list-results">${sessionList(sessions)}</div>`;
 }
 
 function recentPage() {
   return `<header class="page-header"><h1>最近</h1><button data-action="session-new">＋ 普通对话</button></header>
-    ${sessionList(data.sessions)}`;
+    ${listControls('搜索角色、标签或对话正文')}<div id="list-results">${sessionList(data.sessions)}</div>`;
+}
+
+function listingButtons(type, item) {
+  return `<button data-action="listing-flag" data-type="${type}" data-key="favorite" data-id="${escape(item.id)}" aria-pressed="${Boolean(item.favorite)}">${item.favorite ? '取消收藏' : '收藏'}</button>
+    <button data-action="listing-flag" data-type="${type}" data-key="pinned" data-id="${escape(item.id)}" aria-pressed="${Boolean(item.pinned)}">${item.pinned ? '取消置顶' : '置顶'}</button>`;
 }
 
 function bubbleStyle(value) {
@@ -147,20 +203,23 @@ function chatPage() {
   const active = activeProfile();
   const character = session.character;
   const speaker = escape(character?.name || '助手');
-  const messages = character?.greeting ? [{ role: 'assistant', text: character.greeting }, ...session.messages] : [...session.messages];
   const pending = generation?.id === session.id ? generation : null;
-  if (pending) messages.push({ role: 'user', text: pending.text });
+  const messages = session.messages.map((message, index) => ({ ...message, index }));
+  if (character?.greeting) messages.unshift({ role: 'assistant', text: character.greeting, index: -1 });
+  if (pending?.text) messages.push({ role: 'user', text: pending.text });
   return `<section class="conversation">
       <header class="conversation-header"><div class="actions">
       ${character && data.roles.some(role => role.id === character.id) ? `<button data-action="role-open" data-id="${escape(character.id)}">‹ 角色</button>` : '<button data-page="recent">‹ 最近</button>'}
-      ${portrait(character)}<div><h1>${escape(character?.name || '模型聊天')}</h1><p>${escape(active?.model ?? '离线模式')}</p></div></div>
+      ${portrait(character)}<div><h1>${escape(session.title || character?.name || '模型聊天')}</h1><p>${escape(active?.model ?? '离线模式')}</p></div></div>
       <div class="actions"><button data-action="novel-export" data-id="${escape(session.id)}">导出为小说</button>
+      <button data-action="session-details" data-id="${escape(session.id)}">管理对话</button>
       <button data-action="session-delete" data-id="${escape(session.id)}">删除会话</button></div></header>
       <div class="context-actions" aria-label="对话设置">${Object.entries(contextLabels).map(([key, label]) => `<button data-action="context-edit" data-id="${key}">${label}</button>`).join('')}</div>
-      <div class="message-stage">${roleImage(character?.background, 'chat-background')}<div class="messages" id="messages" data-assistant-bubble="${bubbleStyle(data.general?.assistantBubble)}" data-user-bubble="${bubbleStyle(data.general?.userBubble)}">${messages.map(message => `<article class="message ${message.role === 'user' ? 'user' : 'assistant'}"><small>${message.role === 'user' ? '你' : speaker}</small><div>${escape(message.text)}</div></article>`).join('')}
-      ${pending ? `<article class="message assistant" role="status"><small>${speaker}</small><div>${pending.repairing ? '正在自动修复回复格式…' : '正在生成回复和总结…'}</div></article>` : ''}</div></div>
+      <div class="message-stage">${roleImage(character?.background, 'chat-background')}<div class="messages" id="messages" data-assistant-bubble="${bubbleStyle(data.general?.assistantBubble)}" data-user-bubble="${bubbleStyle(data.general?.userBubble)}">${messages.map(message => `<article class="message ${message.role === 'user' ? 'user' : 'assistant'}"><small>${message.role === 'user' ? '你' : speaker}</small><div ${message.index === undefined ? '' : `class="message-content" data-message-index="${message.index}" tabindex="0" aria-haspopup="dialog"`}>${escape(message.text)}</div>
+      ${message.variants?.length > 1 ? `<button class="reply-versions" data-action="message-versions" data-id="${message.index}" ${generation?.id === session.id ? 'disabled' : ''}>回复 ${(message.activeVariant ?? 0) + 1} / ${message.variants.length}</button>` : ''}</article>`).join('')}
+      ${pending ? `<article class="message assistant" role="status"><small>${speaker}</small><div>${pending.repairing ? '正在自动修复回复格式…' : pending.text ? '正在生成回复和总结…' : '正在重新生成回复…'}</div></article>` : ''}</div></div>
       <form id="composer" data-id="${session.id}">
-        <textarea name="message" placeholder="写下你的下一句…" aria-label="消息" maxlength="16000" ${pending ? 'readonly' : ''}>${escape(pending ? '' : session.draft)}</textarea>
+        <textarea name="message" placeholder="写下你的下一句…" aria-label="消息" maxlength="16000" ${pending?.text ? 'readonly' : ''}>${escape(pending?.text ? '' : session.draft)}</textarea>
         <div class="composer-controls"><span>${!active ? '草稿保存在本地' : 'Enter 发送 · Shift + Enter 换行'}</span>
         ${generation ? '<button type="button" data-action="stop">停止生成</button>' : active ? '<button class="primary">发送</button>' : '<button type="button" data-page="mine">配置模型</button>'}</div>
       </form></section>`;
@@ -171,9 +230,10 @@ function shelfPage() {
     ${data.books.length ? `<div class="book-list">${data.books.map(book => `
       <article class="book-row">
         <div class="book-cover">${roleImage(book.cover, 'portrait-image') || `<span aria-hidden="true">${escape(Array.from(book.name)[0])}</span>`}</div>
-        <div class="book-info"><h2>${escape(book.name)}</h2><p class="muted">${book.chapterCount} 章</p>
+        <div class="book-info"><h2>${escape(book.name)}</h2><p class="muted">${book.chapterCount} 章${book.lastReadChapter > 0 ? ` · 上次读到第 ${book.lastReadChapter + 1} 章` : ''}</p>
         <div class="actions">
-          <button data-action="novel-open" data-id="${escape(book.id)}">阅读</button>
+          <button data-action="novel-open" data-id="${escape(book.id)}">${book.lastReadChapter > 0 ? '继续阅读' : '阅读'}</button>
+          <button data-action="novel-sync" data-id="${escape(book.id)}">${book.sourceId ? '从对话续更' : '关联对话并续更'}</button>
           <button data-action="novel-download" data-id="${escape(book.id)}">保存 TXT</button>
           <button data-action="novel-edit" data-id="${escape(book.id)}">重命名 / 换封面</button>
           <button class="danger" data-action="novel-delete" data-id="${escape(book.id)}">删除</button>
@@ -185,13 +245,17 @@ function novelPage() {
   const chapter = readingBook.chapters[chapterIndex];
   return `<header class="page-header"><div class="actions"><button data-page="shelf">‹ 书架</button>
     <h1>${escape(readingBook.name)}</h1></div>
-    <button data-action="novel-download" data-id="${escape(readingBook.id)}">保存 TXT</button></header>
+    <div class="actions"><button data-action="novel-chapter-edit">修改章名</button>
+    <button data-action="novel-download" data-id="${escape(readingBook.id)}">保存 TXT</button></div></header>
     <article class="book-reader"><nav class="actions" aria-label="章节">
       <button data-action="novel-chapter" data-id="${chapterIndex - 1}" ${chapterIndex === 0 ? 'disabled' : ''}>上一章</button>
       <label>章节 <select id="novel-chapter">${readingBook.chapters.map((item, index) =>
         `<option value="${index}" ${index === chapterIndex ? 'selected' : ''}>${escape(item.title)}</option>`).join('')}</select></label>
       <button data-action="novel-chapter" data-id="${chapterIndex + 1}" ${chapterIndex === readingBook.chapters.length - 1 ? 'disabled' : ''}>下一章</button>
-    </nav><h2>${escape(chapter.title)}</h2><div class="chapter-text">${escape(chapter.text)}</div></article>`;
+    </nav>
+    <section class="chapter-content" aria-labelledby="chapter-title" tabindex="0">
+      <h2 id="chapter-title">${escape(chapter.title)}</h2><div class="chapter-text">${escape(chapter.text)}</div>
+    </section></article>`;
 }
 
 function minePage() {
@@ -222,6 +286,88 @@ function openDialog(content) {
   editor.innerHTML = content;
   if (!editor.open) editor.showModal();
   editor.querySelector('input, textarea, select, button')?.focus();
+}
+
+function messageMenu(index) {
+  const session = data.sessions.find(item => item.id === sessionId);
+  const message = session?.messages[index];
+  if (page !== 'chat' || editor.open || (!message && !(index === -1 && session?.character?.greeting))) return;
+  const replyIndex = message?.role === 'user' ? index + 1 : index;
+  const canRegenerate = session.messages[replyIndex]?.role === 'assistant' && session.messages[replyIndex - 1]?.role === 'user';
+  const earlier = replyIndex < session.messages.length - 1;
+  openDialog(`<div><h2>消息操作</h2><div class="actions">
+    ${canRegenerate ? `<button data-action="message-regenerate" data-id="${replyIndex}" ${generation || !activeProfile() ? 'disabled' : ''}>${earlier ? '分出新对话并重新生成' : '重新生成'}</button>` : ''}
+    ${canRegenerate && message?.role === 'user' ? `<button data-action="message-edit" data-id="${index}" ${generation || !activeProfile() ? 'disabled' : ''}>编辑并重试</button>` : ''}
+    <button data-action="message-branch" data-id="${index}">分出新对话</button></div>
+    ${canRegenerate && !activeProfile() ? '<p class="muted">启用模型后可重新生成回复。</p>' : ''}
+    ${message?.role === 'user' ? '<p class="muted">这条消息将作为新对话的草稿。</p>' : ''}
+    <footer><button data-action="dialog-close">取消</button></footer></div>`);
+}
+
+function sessionDetails(id) {
+  const session = data.sessions.find(item => item.id === id);
+  if (!session) return;
+  openDialog(`<form data-form="session-details" data-id="${escape(id)}">
+    <h2>管理对话</h2>
+    <label>对话名称<input name="title" maxlength="80" value="${escape(session.title)}" placeholder="${escape(sessionTitle(session).slice(0, 70))}"></label>
+    <label>标签<input name="tags" maxlength="400" value="${escape(tagText(session))}" placeholder="用逗号分隔"></label>
+    <div class="form-error" role="alert"></div>
+    <footer><button type="button" data-action="dialog-close">取消</button><button class="primary">保存</button></footer>
+  </form><div class="actions session-flags">${listingButtons('sessions', session)}</div>`);
+}
+
+function messageEditor(index) {
+  const session = data.sessions.find(item => item.id === sessionId);
+  const message = session?.messages[index];
+  if (message?.role !== 'user') return;
+  openDialog(`<form data-form="message-edit" data-id="${index}">
+    <h2>编辑消息</h2><label>消息<textarea name="text" rows="6" maxlength="16000" required>${escape(message.text)}</textarea></label>
+    ${index + 1 < session.messages.length - 1 ? '<p class="muted">修改后的消息将在新对话中发送。</p>' : ''}
+    <div class="form-error" role="alert"></div>
+    <footer><button type="button" data-action="dialog-close">取消</button><button class="primary">重新生成</button></footer>
+  </form>`);
+}
+
+function messageVersions(index) {
+  const session = data.sessions.find(item => item.id === sessionId);
+  const reply = session?.messages[index];
+  if (!reply?.variants?.length) return;
+  const active = reply.activeVariant ?? 0;
+  const userText = session.messages[Number(index) - 1]?.text;
+  openDialog(`<form data-form="reply-version" data-id="${index}">
+    <h2>选择回复</h2><fieldset class="reply-options"><legend>回复候选</legend>
+    ${reply.variants.map((variant, version) => `<label class="reply-option"><input type="radio" name="variant" value="${version}" ${version === active ? 'checked' : ''}>
+      <span><strong>回复 ${version + 1}${version === active ? '（当前）' : ''}</strong>
+      ${variant.userText !== undefined && variant.userText !== userText ? `<span class="muted reply-option-text">原消息 · ${escape(variant.userText)}</span>` : ''}
+      <span class="reply-option-text">${escape(variant.text)}</span></span></label>`).join('')}</fieldset>
+    ${Number(index) < session.messages.length - 1 ? '<p class="muted">切换早期回复会创建一条新对话。</p>' : ''}
+    <div class="form-error" role="alert"></div>
+    <footer><button type="button" data-action="dialog-close">取消</button><button class="primary">使用此回复</button></footer>
+  </form>`);
+}
+
+async function regenerateMessage(replyIndex, replacement) {
+  if (generation) throw new Error('已有会话正在生成');
+  const session = data.sessions.find(item => item.id === sessionId);
+  const pending = { id: session.id };
+  generation = pending;
+  try {
+    if (replyIndex === session.messages.length - 1) {
+      await call('regenerate', session.id, replyIndex, replacement);
+    } else {
+      const id = await call('branchSession', session.id, replyIndex);
+      pending.id = id;
+      sessionId = id;
+      await refresh();
+      go('chat');
+      await call('regenerate', id, replyIndex, replacement);
+    }
+    render();
+  } catch (error) {
+    if (generation === pending) generation = null;
+    render();
+    throw error;
+  }
 }
 
 function generalEditor() {
@@ -296,10 +442,40 @@ async function saveNovelForm(form, values) {
 }
 
 function selectChapter(value) {
-  chapterIndex = Number(value);
+  const index = Number(value);
+  if (!Number.isInteger(index) || !readingBook.chapters[index] || index === chapterIndex) return;
+  chapterIndex = index;
+  const book = data.books.find(item => item.id === readingBook.id);
+  if (book) book.lastReadChapter = index;
   render();
-  view.scrollTop = 0;
+  view.querySelector('.chapter-content').scrollTop = 0;
   view.querySelector('#novel-chapter').focus();
+  return call('saveNovelProgress', readingBook.id, index);
+}
+
+function novelSourceEditor(book) {
+  if (!data.sessions.length) { flash('没有可关联的对话'); return; }
+  const options = [...data.sessions].sort((left, right) => right.updatedAt - left.updatedAt).map(session => {
+    const firstMessage = session.messages.find(message => message.role === 'user')?.text;
+    const label = [session.character?.name || '普通对话', firstMessage?.slice(0, 50),
+      session.updatedAt && dateFormat.format(session.updatedAt)].filter(Boolean).join(' · ');
+    return `<option value="${escape(session.id)}">${escape(label)}</option>`;
+  }).join('');
+  openDialog(`<form data-form="novel-source" data-id="${escape(book.id)}">
+    <h2>关联原对话</h2>
+    <label>原对话<select name="sourceId" required><option value="">选择对话</option>${options}</select></label>
+    <label>原每章轮数<input name="roundsPerChapter" type="number" min="1" step="1" value="10" required></label>
+    <div class="form-error" role="alert"></div>
+    <footer><button type="button" data-action="dialog-close">取消</button><button class="primary">关联并续更</button></footer>
+  </form>`);
+}
+
+async function syncNovel(id, sourceId, roundsPerChapter, form) {
+  const added = await call('syncNovel', id, sourceId, roundsPerChapter);
+  if (form && editor.contains(form)) editor.close();
+  await refresh();
+  render();
+  flash(added ? `已续更 ${added} 轮对话` : '当前没有新增对话');
 }
 
 function roleEditor(role = {}) {
@@ -314,6 +490,7 @@ function roleEditor(role = {}) {
     <label>角色简介<textarea name="description" rows="2" maxlength="500">${escape(role.description)}</textarea></label>
     <label>角色设定<textarea name="prompt" rows="5" maxlength="24000" required>${escape(role.prompt)}</textarea></label>
     <label>开场白<textarea name="greeting" rows="2" maxlength="4000">${escape(role.greeting)}</textarea></label>
+    <label>标签<input name="tags" value="${escape(tagText(role))}" maxlength="400" placeholder="用逗号分隔"></label>
     ${roleFiles.map(({ key, label, accept }) => `
       <div class="attachment-field"><label>${label}<input type="file" name="${key}" accept="${accept}"></label>
       ${role[key] ? `<label class="check"><input type="checkbox" name="remove-${key}">移除 ${escape(role[key].name)}</label>` : ''}</div>`).join('')}
@@ -455,6 +632,22 @@ const actions = {
   'general-edit': generalEditor,
   'context-edit': contextEditor,
   'role-new': () => roleEditor(),
+  'listing-flag': async (id, button) => {
+    button.disabled = true;
+    try {
+      await call('setListingFlag', button.dataset.type, id, button.dataset.key);
+      await refresh();
+      if (button.dataset.type === 'roles') render();
+      else if (editor.open && editor.contains(button)) {
+        const session = data.sessions.find(item => item.id === id);
+        const pressed = Boolean(session[button.dataset.key]);
+        button.setAttribute('aria-pressed', String(pressed));
+        const label = button.dataset.key === 'favorite' ? '收藏' : '置顶';
+        button.textContent = pressed ? '取消' + label : label;
+      }
+    } finally { button.disabled = false; }
+  },
+  'session-details': sessionDetails,
   'role-draw': (_id, button) => generateRoleForm(button, 'drawRole'),
   'role-complete': (_id, button) => generateRoleForm(button, 'completeRole'),
   'role-repair': (_id, button) => generateRoleForm(button, 'repairRole'),
@@ -502,16 +695,52 @@ const actions = {
     go('chat');
   },
   'session-delete': id => confirmDelete('这段会话及其草稿将从本机删除。', 'session-remove', id),
+  'message-branch': async (index, button) => {
+    button.disabled = true;
+    try {
+      const id = await call('branchSession', sessionId, Number(index));
+      editor.close();
+      sessionId = id;
+      await refresh();
+      go('chat');
+      flash('已分出新对话');
+    } finally { button.disabled = false; }
+  },
+  'message-regenerate': async (index, button) => {
+    button.disabled = true;
+    try {
+      await regenerateMessage(Number(index));
+      if (editor.contains(button)) editor.close();
+    } finally { button.disabled = false; }
+  },
+  'message-edit': index => messageEditor(Number(index)),
+  'message-versions': messageVersions,
   'novel-export': id => novelEditor(id),
   'novel-open': async (id, button) => {
     const book = await call('openNovel', id);
     if (page !== 'shelf' || !button.isConnected) return;
     readingBook = book;
-    chapterIndex = 0;
+    chapterIndex = Number.isInteger(book.lastReadChapter) && book.chapters[book.lastReadChapter] ? book.lastReadChapter : 0;
     go('novel');
     view.scrollTop = 0;
   },
   'novel-chapter': selectChapter,
+  'novel-chapter-edit': () => {
+    const chapter = readingBook.chapters[chapterIndex];
+    openDialog(`<form data-form="novel-chapter-title" data-id="${escape(readingBook.id)}" data-index="${chapterIndex}">
+      <h2>修改章名</h2><label>章节名称<input name="title" maxlength="80" required value="${escape(chapter.title)}"></label>
+      <div class="form-error" role="alert"></div>
+      <footer><button type="button" data-action="dialog-close">取消</button><button class="primary">保存</button></footer>
+    </form>`);
+  },
+  'novel-sync': async (id, button) => {
+    const book = data.books.find(item => item.id === id);
+    if (!book) return;
+    if (!book.sourceId) { novelSourceEditor(book); return; }
+    if (!data.sessions.some(session => session.id === book.sourceId)) { flash('原对话已删除，仍可阅读或导出小说'); return; }
+    button.disabled = true;
+    try { await syncNovel(id); } finally { button.disabled = false; }
+  },
   'novel-download': async (id, button) => {
     button.disabled = true;
     try { if (await call('downloadNovel', id)) flash('TXT 已保存'); }
@@ -596,6 +825,28 @@ editor.addEventListener('submit', async event => {
       await saveRoleForm(form, values);
     } else if (form.dataset.form === 'novel-edit' || form.dataset.form === 'novel-export') {
       await saveNovelForm(form, values);
+    } else if (form.dataset.form === 'novel-source') {
+      await syncNovel(id, values.sourceId, values.roundsPerChapter, form);
+    } else if (form.dataset.form === 'novel-chapter-title') {
+      const index = Number(form.dataset.index);
+      const title = await call('renameNovelChapter', id, index, values.title);
+      if (readingBook?.id === id) readingBook.chapters[index].title = title;
+      if (editor.contains(form)) editor.close();
+      render();
+      flash('章名已保存');
+    } else if (form.dataset.form === 'session-details') {
+      await mutate('saveSessionDetails', id, values);
+    } else if (form.dataset.form === 'message-edit') {
+      if (!values.text.trim()) throw new Error('请输入消息');
+      await regenerateMessage(Number(id) + 1, values.text.trim());
+      if (editor.contains(form)) editor.close();
+    } else if (form.dataset.form === 'reply-version') {
+      const current = data.sessions.find(item => item.id === sessionId).messages[Number(id)];
+      if (Number(values.variant) === (current.activeVariant ?? 0)) { editor.close(); return; }
+      sessionId = await call('selectReply', sessionId, Number(id), Number(values.variant));
+      if (editor.contains(form)) editor.close();
+      await refresh();
+      go('chat');
     } else if (form.dataset.form === 'general') {
       await mutate('saveGeneral', values);
       flash('通用设置已保存');
@@ -615,10 +866,18 @@ editor.addEventListener('submit', async event => {
 });
 
 view.addEventListener('change', event => {
-  if (event.target.id === 'novel-chapter') selectChapter(event.target.value);
+  if (event.target.id === 'novel-chapter') selectChapter(event.target.value)?.catch(error => flash(error.message));
 });
 
 view.addEventListener('input', event => {
+  if (event.target.id === 'list-query' || event.target.id === 'list-favorites') {
+    const filter = listFilters[page];
+    filter.query = view.querySelector('#list-query').value;
+    filter.favorites = view.querySelector('#list-favorites').checked;
+    const sessions = page === 'role' ? data.sessions.filter(session => session.character?.id === roleId) : data.sessions;
+    view.querySelector('#list-results').innerHTML = page === 'roles' ? roleList() : sessionList(sessions);
+    return;
+  }
   if (event.target.name !== 'message') return;
   const id = event.target.form.dataset.id;
   const session = data.sessions.find(item => item.id === id);
@@ -626,7 +885,47 @@ view.addEventListener('input', event => {
   call('draft', id, session.draft).catch(error => flash(error.message));
 });
 
+function cancelMessagePress() {
+  clearTimeout(messagePress?.timer);
+  messagePress = null;
+}
+
+view.addEventListener('pointerdown', event => {
+  const content = event.target.closest('[data-message-index]');
+  if (!event.isPrimary || event.button !== 0 || !content) return;
+  cancelMessagePress();
+  messagePress = { id: event.pointerId, x: event.clientX, y: event.clientY, timer: setTimeout(() => {
+    cancelMessagePress();
+    if (content.isConnected) messageMenu(Number(content.dataset.messageIndex));
+  }, 500) };
+});
+
+document.addEventListener('pointermove', event => {
+  if (messagePress?.id === event.pointerId && Math.hypot(event.clientX - messagePress.x, event.clientY - messagePress.y) > 10) {
+    cancelMessagePress();
+  }
+});
+for (const type of ['pointerup', 'pointercancel']) {
+  document.addEventListener(type, event => {
+    if (messagePress?.id === event.pointerId) cancelMessagePress();
+  });
+}
+window.addEventListener('blur', cancelMessagePress);
+
+view.addEventListener('contextmenu', event => {
+  const content = event.target.closest('[data-message-index]');
+  if (!content) return;
+  event.preventDefault();
+  cancelMessagePress();
+  messageMenu(Number(content.dataset.messageIndex));
+});
+
 view.addEventListener('keydown', event => {
+  if (event.target.matches('[data-message-index]') && ['Enter', ' '].includes(event.key)) {
+    event.preventDefault();
+    messageMenu(Number(event.target.dataset.messageIndex));
+    return;
+  }
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.target.name !== 'message' || !activeProfile() || generation) return;
   event.preventDefault();
   event.target.form.requestSubmit();

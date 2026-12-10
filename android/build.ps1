@@ -1,7 +1,6 @@
 param(
     [string]$SdkRoot,
-    [string]$Output = "$PSScriptRoot/MNJS-android.apk",
-    [switch]$IncludeLocalRoles
+    [string]$Output = "$PSScriptRoot/MNJS-android.apk"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -40,9 +39,7 @@ function Invoke-BuildStep($executable, $arguments) {
 }
 
 try {
-    $assetArguments = @("$PSScriptRoot/prepare-assets.cjs", $assets)
-    if ($IncludeLocalRoles) { $assetArguments += '--include-local-roles' }
-    Invoke-BuildStep node $assetArguments
+    Invoke-BuildStep node @("$PSScriptRoot/prepare-assets.cjs", $assets)
     $sources = @(Get-ChildItem "$PSScriptRoot/src" -Filter '*.java' | Select-Object -ExpandProperty FullName)
     Invoke-BuildStep javac (@('--release','17','-encoding','UTF-8','-cp',$platform,'-d',$classes,
         "$desktop/engine/Json.java","$desktop/engine/ModelProtocol.java") + $sources)

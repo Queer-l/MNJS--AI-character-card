@@ -16,19 +16,6 @@
     decrypt: secret => access('decrypt', secret)
   }, () => crypto.randomUUID());
 
-  const pack = JSON.parse(access('pack'));
-  const snapshot = store.snapshot();
-  const imported = new Set([
-    ...snapshot.roles.map(role => role.source?.id),
-    ...snapshot.deletedRoleSources
-  ]);
-  for (const entry of pack.roles) {
-    if (imported.has(entry.source.id)) continue;
-    const cover = entry.cover ? access('bundledImage', entry.cover) : null;
-    store.saveRole({ ...entry, cover });
-    imported.add(entry.source.id);
-  }
-
   function saveImage(file) {
     const name = field(file.name, '图片文件名', 255);
     const bytes = new Uint8Array(file.bytes);
