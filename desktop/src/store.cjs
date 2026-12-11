@@ -8,10 +8,11 @@ const fontSizes = ['small', 'default', 'large', 'extra-large'];
 const fontFamilies = ['default', 'sans', 'serif', 'mono'];
 const readerThemes = ['dark', 'sepia', 'paper'];
 const readerFonts = ['sans', 'serif'];
+const appThemes = ['emerald', 'midnight', 'paper'];
 const defaultReader = { fontSize: 16, lineHeight: 1.85, theme: 'dark', font: 'sans' };
 const defaultGeneral = {
   prompt: '', minReply: null, maxReply: null, assistantBubble: 'classic', userBubble: 'classic',
-  fontSize: 'default', fontFamily: 'default',
+  fontSize: 'default', fontFamily: 'default', appTheme: 'emerald',
   recentRounds: 4, temperature: null, topP: null, maxTokens: null,
   ttsMode: 'system', ttsUrl: '', ttsModel: 'tts-1', ttsVoice: 'alloy', ttsSecret: '',
   reader: defaultReader
@@ -152,6 +153,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       userBubble: input.userBubble ?? data.general.userBubble,
       fontSize: input.fontSize ?? data.general.fontSize,
       fontFamily: input.fontFamily ?? data.general.fontFamily,
+      appTheme: appThemes.includes(input.appTheme) ? input.appTheme : (data.general.appTheme ?? 'emerald'),
       recentRounds: intInRange(input.recentRounds ?? data.general.recentRounds, '保留最近原文轮数', 0, 20, false),
       temperature: floatInRange(input.temperature, 'Temperature', 0, 2),
       topP: floatInRange(input.topP, 'Top-P', 0, 1),
@@ -169,6 +171,11 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       throw new Error('最小回复字数不能大于最大回复字数');
     }
     update(next => { next.general = settings; });
+  }
+
+  function saveAppTheme(theme) {
+    if (!appThemes.includes(theme)) throw new Error('请选择有效的应用主题');
+    update(next => { next.general.appTheme = theme; });
   }
 
   function saveReaderSettings(input) {
@@ -444,7 +451,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   }
 
   return {
-    snapshot, update, getProfile, saveProfile, requestProfile, saveGeneral, saveReaderSettings, requestTtsConfig,
+    snapshot, update, getProfile, saveProfile, requestProfile, saveGeneral, saveAppTheme, saveReaderSettings, requestTtsConfig,
     savePersona, deletePersona, activatePersona,
     saveContext, getRole, saveRole, deleteRole, newSession, getSession, branchSession, editSession,
     getBook, addBook, editBook, deleteBook, setListingFlag, saveSessionDetails,

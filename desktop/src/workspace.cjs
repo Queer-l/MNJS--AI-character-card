@@ -472,6 +472,7 @@ function createWorkspace({
     });
     handle('endpoint', endpoint);
     handle('saveGeneral', input => store.saveGeneral(input));
+    handle('saveAppTheme', theme => store.saveAppTheme(theme));
     handle('saveReaderSettings', input => store.saveReaderSettings(input));
     handle('savePersona', input => store.savePersona(input));
     handle('deletePersona', id => store.deletePersona(id));
