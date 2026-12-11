@@ -1,31 +1,43 @@
-# MNJS（模拟角色）
+# MNJS（模拟角色）Windows 桌面端
 
-用 Electron 实现的本地桌面应用，通过内置 Node.js 原生 `fetch` 直接连接所选模型供应商，无需额外安装 Java 运行时。配置、会话和草稿保存在本机。
+基于 Electron 的本地桌面端应用，通过内置 Node.js 原生 `fetch` 直接连接所选模型供应商，无需安装 Java 运行时。工作区逻辑、界面与内置资源复用于根目录 `shared/`。
 
-## 启动
+## 环境要求与启动
 
 需要 Node.js 22 或更新版本：
 
 ```powershell
+cd desktop
 npm ci
 npm start
 ```
 
+运行语法检查（覆盖 `desktop/src/`、`shared/core/` 与 `shared/web/`）：
+
+```powershell
+npm run check
+```
+
 ## 构建 Windows 便携包
 
-在 `desktop` 中执行 `npm ci`，再运行 `.\build.ps1`。产物为 `dist/MNJS-windows-x64.zip`。解压后运行 `MNJS.exe` 即可使用，无需额外安装 Java。便携包首次启动时角色列表为空。
+在 `desktop` 目录中执行 `npm ci`，再运行：
 
-## 使用
+```powershell
+.\build.ps1
+```
 
-1. 打开「我的 → 模型配置」，选择接口格式，填写供应商地址、模型名称和 API Key。基础地址应包含供应商要求的版本路径，例如 `https://api.openai.com/v1`。填写完整接口地址时，勾选「使用完整接口地址」。
-2. 点击「测试连接」，通过后点「启用」。在「角色卡」创建角色，填写角色设定和可选开场白，可选用 PNG 或 JPEG 作为角色图片和聊天背景，也可添加 UTF-8 JSON 补充设定文件。
-3. 打开角色卡并点击「开始对话」，为该角色创建一段独立会话。角色页列出该角色的会话，「最近」按最近活动显示所有会话，也可创建普通对话。每段会话保留创建时的角色设定和背景。
-4. API Key 由 Electron `safeStorage` 加密保存在应用数据目录的 `workspace.json` 中。角色图片保存在同目录的 `role-images` 中。迁移至其他电脑时需要重新填写密钥。
+产物默认输出至 `dist/MNJS-windows-x64.zip`。解压后运行 `MNJS.exe` 即可使用，无需额外安装 Java，首次启动时角色列表为空。
 
-「我的 → 通用设置」可填写适用于所有会话的提示词，以及最小和最大回复字数。字数可留空。
+## 使用说明
 
-角色详情页提供「删除角色卡」，确认后移除角色卡。已有会话保留在「最近」，可继续打开。预置角色卡的删除选择会保存到本机。
+1. 打开 **「设置 → 模型配置」**，选择接口格式（OpenAI 兼容 / OpenAI Responses / Anthropic），填写供应商地址、模型名称和 API Key。基础地址应包含供应商要求的版本路径（如 `https://api.openai.com/v1`）；若填写完整接口地址，请勾选「使用完整接口地址」。
+2. 点击 **「测试连接」**，通过后点 **「启用」**。
+3. 在 **「角色卡」** 创建或导入（PNG V2 / JSON）角色卡，可配置角色设定、主/备用开场白、世界书词条、内置或自定义头像与背景、专属聊天气泡配色与样式、内置或自定义背景音乐以及专属朗读音色。
+4. 在 **「设置 → 外观与通用」** 可切换全局应用主题（森野深绿 / 暗夜微光 / 暖纸浅色），并调整字号字体、通用提示词、回复字数限制、保留原文轮数、采样参数（`Temperature` / `Top-P` / `maxTokens`）与语音朗读（TTS）模式。
+5. 在 **「设置 → 用户人设」** 可管理多套用户人设；在 **「设置 → 数据与维护」** 可导出/导入工作区备份及清理未使用的图片与音频。
 
-每段会话都有自己的「短期总结」「长期总结」和「前置提示词」。请求使用角色设定、通用提示词、这三项会话设置和当前输入。模型返回完整结果后，应用校验并保存两份总结及对话正文。回复格式有误或超出设定字数时，保留输入草稿和原有总结。
+## 本机存储路径
 
-运行 `npm run check` 可检查 JavaScript 语法。
+- 工作区数据：`%APPDATA%\dzmm-personal\workspace.json`（API Key 由 Electron `safeStorage` 加密存储）
+- 角色图片：`%APPDATA%\dzmm-personal\role-images\`（通过 `role-image://local/` 协议加载）
+- 自定义音乐：`%APPDATA%\dzmm-personal\role-audio\`（通过 `role-audio://local/` 协议支持 Range 流式加载）

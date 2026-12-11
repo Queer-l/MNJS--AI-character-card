@@ -1,3 +1,7 @@
+/**
+ * @file Electron 预加载脚本（运行在隔离上下文中）。
+ * 通过 contextBridge 向渲染进程安全暴露白名单 IPC 接口 window.desk。
+ */
 const { contextBridge, ipcRenderer } = require('electron');
 
 const actions = [

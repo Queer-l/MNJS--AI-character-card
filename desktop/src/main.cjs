@@ -1,3 +1,8 @@
+/**
+ * @file Electron 主进程入口。
+ * 负责应用单实例锁、本地媒体协议（role-image://、role-audio://）、
+ * 文件读写与清理、IPC 安全校验，以及主窗口生命周期管理。
+ */
 const { app, BrowserWindow, ipcMain, safeStorage, dialog, nativeImage, protocol } = require('electron');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
@@ -21,6 +26,11 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'role-audio', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }
 ]);
 
+/**
+ * 校验并按 SHA-256 去重保存角色图片（PNG / JPEG，上限 8 MB）。
+ * @param {{ name: string, bytes: ArrayBuffer }} file 上传的文件对象
+ * @returns {{ key: string, name: string }} 内容寻址键名与原始文件名
+ */
 function saveImage(file) {
   if (!(file.bytes instanceof ArrayBuffer) || !file.bytes.byteLength || file.bytes.byteLength > maxImageBytes) {
     throw new Error('图片大小须在 8 MB 以内');
@@ -124,6 +134,11 @@ const audioMimeTypes = {
   '.flac': 'audio/flac'
 };
 
+/**
+ * 校验并按 SHA-256 去重保存角色背景音乐（MP3/WAV/OGG/M4A/FLAC，上限 20 MB）。
+ * @param {{ name: string, bytes: ArrayBuffer }} file 上传的音频对象
+ * @returns {{ key: string, name: string }} 内容寻址键名与原始文件名
+ */
 function saveAudio(file) {
   if (!(file.bytes instanceof ArrayBuffer) || !file.bytes.byteLength || file.bytes.byteLength > maxAudioBytes) {
     throw new Error('音频大小须在 20 MB 以内');
@@ -146,6 +161,11 @@ function saveAudio(file) {
   return { key, name };
 }
 
+/**
+ * 清理 role-audio 目录中未被任何角色或会话引用的孤儿音频文件。
+ * @param {Set<string>} referencedKeys 当前仍在被引用的音频键集合
+ * @returns {{ removed: number, freedBytes: number }} 删除数量与释放字节数
+ */
 function cleanupUnusedAudio(referencedKeys) {
   let removed = 0;
   let freedBytes = 0;
@@ -163,6 +183,11 @@ function cleanupUnusedAudio(referencedKeys) {
   return { removed, freedBytes };
 }
 
+/**
+ * 响应 role-audio://local/<key> 自定义协议请求，支持 HTTP Range 分段流式播放。
+ * @param {Request} request 协议请求
+ * @returns {Response} 完整或 206 分段音频响应
+ */
 function serveRoleAudio(request) {
   const url = new URL(request.url);
   const key = url.pathname.slice(1);
@@ -197,6 +222,11 @@ function serveRoleAudio(request) {
   }
 }
 
+/**
+ * 响应 role-image://local/<key> 自定义协议请求，返回本地角色图片。
+ * @param {Request} request 协议请求
+ * @returns {Response} 图片二进制响应或 404
+ */
 function serveRoleImage(request) {
   const url = new URL(request.url);
   const key = url.pathname.slice(1);

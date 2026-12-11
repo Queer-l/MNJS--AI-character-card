@@ -1,3 +1,11 @@
+/**
+ * @file MNJS 单页应用前端控制器（桌面端 Electron 与 Android WebView 共用）。
+ * 通过 window.desk 桥接对象与底层工作区通信，负责：
+ * - 角色卡 3:4 海报画廊、标签筛选、详情与编辑（含专属气泡配色/预设头像背景/音乐/世界书）
+ * - 沉浸式对话页（流式打字机、Markdown 戏剧排版、右侧可折叠记忆抽屉、BGM 播放器、TTS 朗读）
+ * - 书架阅读器（主题/字号/字体/章内搜索/AI 润色/多格式导出）
+ * - 分页「设置」中心（全局三主题、模型配置、用户人设、备份与清理）
+ */
 const desktop = window.desk;
 const view = document.querySelector('#view');
 const editor = document.querySelector('#editor');
@@ -84,6 +92,13 @@ function escape(value = '') {
   return String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 }
 
+/**
+ * 将纯文本安全渲染为轻量 Markdown / 角色扮演戏剧排版 HTML（先整体转义防 XSS）。
+ * 支持分隔线、引用块、行内代码、加粗、*动作旁白斜体* 以及可选的搜索词高亮。
+ * @param {string} [raw=''] 原始文本
+ * @param {string} [highlight=''] 可选高亮关键词
+ * @returns {string} 安全 HTML 字符串
+ */
 function renderRichText(raw = '', highlight = '') {
   const lines = escape(raw).split('\n');
   const htmlLines = lines.map(line => {
@@ -442,6 +457,7 @@ function chatPage() {
   if (pending?.text) messages.push({ role: 'user', text: pending.text });
   const loreEntries = (liveRole?.lorebook ?? character?.lorebook ?? []).filter(e => e.enabled !== false);
   const recentRounds = data.general?.recentRounds ?? 4;
+  const covered = session.summaryCoveredMessages ?? 0;
   return `<section class="conversation ${chatDrawerOpen ? 'with-drawer' : ''}">
       <div class="chat-main">
         <header class="conversation-header"><div class="actions">
@@ -483,6 +499,7 @@ function chatPage() {
         </div>` : ''}
         <div class="drawer-card">
           <div class="drawer-card-head"><span>混合上下文</span><span class="muted">最近 ${recentRounds} 轮</span></div>
+          <p class="drawer-text">${covered > 0 ? `总结已覆盖前 ${escape(covered)} 条消息` : '总结覆盖位置未确认'}</p>
           ${session.persona ? `<p class="drawer-text">当前人设：${escape(session.persona.name)}</p>` : ''}
         </div>
       </aside>` : ''}

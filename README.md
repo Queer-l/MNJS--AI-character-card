@@ -1,36 +1,64 @@
 # MNJS（模拟角色）
 
-MNJS 是一款 AI 角色对话应用，支持创建和编辑角色卡、设置开场白、上传封面和聊天背景，并为不同角色保存独立会话。使用前需要在应用内配置模型服务。
+MNJS 是一款本地优先、开源免费的跨端 AI 角色对话与小说创作工作台，支持 Windows（Electron 解压即用，无需 Java）与 Android（WebView + 原生桥接）双端本地运行。使用前需在应用内自行配置模型服务。
 
 ## 下载与安装
 
-- Android 12 或更新版本。下载并安装 APK，设备需使用新版 Android System WebView。[下载 Android APK](https://github.com/Queer-l/MNJS--AI-character-card/releases/latest/download/MNJS-android.apk)
-- Windows x64。解压 ZIP 后运行 `MNJS.exe`，开箱即用，无需额外安装 Java 环境。[下载 Windows 便携包](https://github.com/Queer-l/MNJS--AI-character-card/releases/latest/download/MNJS-windows-x64.zip)
+- **Windows x64**：解压 ZIP 后直接运行 `MNJS.exe`，内置 Node.js 原生 `fetch` 请求模型，**开箱即用、无需安装 Java**。[下载 Windows 便携包](https://github.com/Queer-l/MNJS--AI-character-card/releases/latest/download/MNJS-windows-x64.zip)
+- **Android 12 或更新版本**：下载并安装 APK，设备需使用新版 Android System WebView。[下载 Android APK](https://github.com/Queer-l/MNJS--AI-character-card/releases/latest/download/MNJS-android.apk)
 
-其他版本见 [GitHub Releases](https://github.com/Queer-l/MNJS--AI-character-card/releases)。
+历史版本见 [GitHub Releases](https://github.com/Queer-l/MNJS--AI-character-card/releases)。
 
-## 开始对话
+## 核心功能
 
-1. 打开「我的 → 模型配置」，填写接口地址、模型名称和 API Key。
-2. 点击「测试连接」，通过后点击「启用」。
-3. 公开发布包首次启动时角色列表为空。在「角色卡」创建角色，填写角色设定并点击「开始对话」。
+- **多协议模型接入与流式输出**
+  - 支持 OpenAI 兼容（`/chat/completions`）、OpenAI Responses（`/responses`）、Anthropic（`/messages`）三种协议，内置连接测试与结构化输出自动降级（`json_schema` → `json_object` → 纯文本）。
+  - 支持实时流式打字机回复，并在「设置 → 外观与通用 → 编辑通用设置」中开放 `Temperature`、`Top-P`、`最大输出 Token` 与回复字数限制。
+- **混合上下文记忆与对话控制**
+  - 每段会话维护独立的「短期总结」「长期总结」与「前置提示词」，支持配置「保留最近 N 轮原文（默认 4 轮）+ 总结」混合上下文。
+  - 对话页提供右侧可折叠「实时记忆与设定」抽屉；支持轻量 Markdown 戏剧排版、编辑用户消息重试、长按/右键重新生成、多回复候选切换与分出新对话。
+- **角色卡创作与 SillyTavern V2 兼容**
+  - 3:4 全出血海报式角色卡画廊，支持搜索、标签胶囊筛选、收藏与置顶。
+  - 启用模型后可使用「AI 随机抽卡」与「AI 补全」（内置 JSON 自动修复与手动重试）。
+  - 支持单张 **PNG 角色卡（Character Card V2 `chara` 元数据）** 与 JSON 角色卡一键导入导出。
+  - 内置 **8 款全年龄段黑发角色头像**与 **6 款风格聊天背景**，并支持为每张角色卡单独配置 **6 种气泡样式 + 自定义配色**（含实时预览）。
+- **角色扮演进阶与沉浸体验**
+  - **用户人设（Persona）**：在「设置 → 用户人设」维护多套「我是谁」设定，开新对话一键带入。
+  - **世界书（Lorebook）**：为角色添加关键词触发词条，仅在对话命中关键词时动态注入设定。
+  - **多开场白**：支持为同一角色设置多条不同剧情线的备用开场白。
+  - **背景音乐（BGM）**：内置 3 首无缝循环默认配乐（雾港星夜 / 暖光钢琴 / 雨夜书房），桌面端支持上传自定义 MP3/WAV/OGG/M4A/FLAC 背景音乐并在对话页调节音量。
+  - **语音朗读（TTS）**：支持免配置系统语音与 OpenAI 兼容 `/audio/speech` 接口，角色可绑定专属音色。
+- **书架与小说创作**
+  - 对话页一键「导出小说」到「书架」，支持从原对话续更、记录阅读进度条、修改章名与 **AI 润色本章**。
+  - 阅读器支持字号、行距、深色/护眼/纸张主题、无衬线/衬线体切换与章内搜索，支持导出 **TXT / Markdown / EPUB 3**。
+- **全局多主题与数据维护**
+  - 在「设置 → 外观与通用」支持一键切换 **森野深绿 / 暗夜微光 / 暖纸浅色** 三套全局主题。
+  - 在「设置 → 数据与维护」支持工作区备份导入导出（含关联图片，不含加密 API Key）以及一键清理未使用的冗余图片与音频。
 
-启用模型后，可以在创建角色卡时使用「AI 随机抽卡」，生成名称、简介、设定和开场白。「AI 补全」根据已填写的信息补齐空白栏。两项功能都支持 JSON 自动修复，修复失败时可手动重试。
+## 快速开始
 
-在对话页选择「导出为小说」即可把小说加入「书架」。首章收录设定与开场白，随后默认每 10 轮对话一章。书架支持分章阅读、修改书名和封面、删除和保存为 TXT。
+1. 打开左侧栏 **「设置 → 模型配置」**，选择接口格式，填写供应商地址、模型名称与 API Key。
+2. 点击 **「测试连接」**，验证通过后点击 **「启用」**。
+3. 公开发布包首次启动时角色列表为空。前往 **「角色卡」** 创建或导入 PNG/JSON 角色卡，点击 **「开始对话」** 即可体验。
 
-书架还支持从原对话续更并记住阅读章节。阅读时可修改章名，保存 TXT 会包含整本小说的最新内容。
+## 本机数据与隐私
 
-角色卡和对话可以搜索、收藏、置顶和重命名。长按聊天消息（Windows 也可右键）可重新生成回复或分出新对话。编辑用户消息后可重试，同一轮的多个回复候选可在气泡下方切换。
+- 所有角色卡、会话、书架、人设、草稿与配置均保存在本机应用数据目录：`workspace.json` 存储工作区数据，`role-images/` 存储角色图片，`role-audio/` 存储自定义背景音乐。
+- API Key 在 Windows 上由 Electron `safeStorage` 加密，在 Android 上由 Android Keystore（AES-GCM）加密。换设备迁移时请重新填写 API Key。
+- Git 会忽略本机的 `desktop/role-packs/`、`android/starter-roles.json`、`role-images/`、`role-audio/`、`workspace.json` 及其备份。
 
-## 本机数据
+## 项目目录结构
 
-角色卡、会话、草稿和模型配置保存在各设备的应用数据目录中。`workspace.json` 保存工作区数据，`role-images/` 保存角色图片。API Key 在 Windows 上由 Electron `safeStorage` 加密，在 Android 上由 Android Keystore 加密。换设备后请重新填写 API Key。
-
-Git 会忽略本机的 `desktop/role-packs/`、`android/starter-roles.json`、`role-images/`、`workspace.json` 及其备份。安卓 APK 和 Windows 便携包首次运行均从空角色列表开始。桌面端从源码启动时会自动导入本机已有的角色包。
+```text
+├── shared/
+│   ├── core/          # 双端共享核心逻辑：store.mjs、workspace.mjs、formats.mjs（PNG V2 / EPUB）
+│   ├── web/           # 双端共享界面与内置资源：index.html、style.css、ui.js、bgm/、presets/
+│   └── java/          # Android 与独立引擎共用的 Java 模型协议：ModelProtocol.java、Json.java
+├── desktop/           # Windows Electron 桌面端壳、原生 fetch 模型客户端与打包脚本
+└── android/           # Android WebView 壳、NativeBridge 原生桥接与无 Gradle 构建脚本
+```
 
 ## 从源码运行与构建
 
 - Windows 端使用 Electron，运行与打包命令见 [Windows 说明](desktop/README.md)。
 - Android 端使用 WebView 和原生桥接，SDK 要求与构建命令见 [Android 说明](android/README.md)。
-- 两端共用 `shared/web` 的界面与资源、`shared/core` 的工作区逻辑和文件格式。Java 模型协议位于 `shared/java`。

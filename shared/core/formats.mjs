@@ -1,9 +1,10 @@
-// Pure-JS zero-dependency binary format helpers:
-// - CRC32 (shared by PNG chunks and ZIP/EPUB)
-// - SillyTavern Character Card V2 PNG (tEXt "chara" chunk) read/write
-// - Default PNG cover generator (when exporting a role without a cover image)
-// - EPUB 3 (uncompressed STORE ZIP) and Markdown novel builders
-
+/**
+ * @file 零依赖二进制文件格式编解码器（桌面端与 Android 共用）。
+ * 提供：
+ * - CRC32 / Adler32 校验（PNG 块与 ZIP/EPUB 共用）
+ * - SillyTavern Character Card V2 PNG（tEXt "chara" 块）读写与默认底图生成
+ * - EPUB 3（STORE 无压缩 ZIP）与 Markdown 小说导出构建
+ */
 const PNG_SIG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
 const CRC_TABLE = (() => {
@@ -168,6 +169,13 @@ function roleToCardV2(role) {
   };
 }
 
+/**
+ * 将角色卡数据封装为标准 SillyTavern Character Card V2 JSON 并写入 PNG 的 tEXt "chara" 块。
+ * 若未提供有效 PNG 底图，则自动生成一张 256×256 默认深绿渐变 PNG。
+ * @param {Uint8Array|null} pngBytes 原始 PNG 字节
+ * @param {object} role 角色卡对象
+ * @returns {Uint8Array} 含角色卡元数据的完整 PNG 字节
+ */
 function embedRoleInPng(pngBytes, role) {
   const source = isPng(pngBytes) ? pngBytes : createDefaultCardPng();
   const cardJson = JSON.stringify(roleToCardV2(role));
@@ -205,6 +213,11 @@ function embedRoleInPng(pngBytes, role) {
   return concatBytes(out);
 }
 
+/**
+ * 从 PNG 文件的 tEXt "chara"（或 "ccv3"）块中解码并解析角色卡 JSON。
+ * @param {Uint8Array} pngBytes PNG 文件字节
+ * @returns {object} 解析后的角色卡原始对象
+ */
 function extractCharaFromPng(pngBytes) {
   if (!isPng(pngBytes)) throw new Error('不是有效的 PNG 图片');
   let offset = 8;
@@ -233,6 +246,11 @@ function extractCharaFromPng(pngBytes) {
   return found;
 }
 
+/**
+ * 将 MNJS / SillyTavern V1/V2/V3 角色卡对象规范化为内部 saveRole 入参格式。
+ * @param {object} raw 原始角色卡 JSON 对象
+ * @returns {object} 规范化角色卡字段
+ */
 function parseCharacterCard(raw) {
   if (!raw || typeof raw !== 'object') throw new Error('无效的角色卡数据');
   const d = (raw.spec === 'chara_card_v2' || raw.spec === 'chara_card_v3') && raw.data && typeof raw.data === 'object'
@@ -341,6 +359,11 @@ function novelToMarkdown(book) {
   return `# ${book.name}\n\n` + book.chapters.map(ch => `## ${ch.title}\n\n${ch.text}`).join('\n\n---\n\n') + '\n';
 }
 
+/**
+ * 将书架小说打包为符合 EPUB 3 规范的二进制字节流（使用 STORE 无压缩 ZIP）。
+ * @param {{ id?: string, name: string, chapters: Array<{ title: string, text: string }> }} book 小说对象
+ * @returns {Uint8Array} EPUB 文件字节
+ */
 function novelToEpub(book) {
   const id = `urn:uuid:${book.id || 'mnjs-book'}`;
   const modified = new Date().toISOString().replace(/\.\d+Z$/, 'Z');

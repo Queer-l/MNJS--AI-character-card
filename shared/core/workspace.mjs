@@ -1,3 +1,9 @@
+/**
+ * @file 跨平台共享工作区业务编排层（桌面端与 Android 共用）。
+ * 负责系统提示词组装（通用提示词 + 用户人设 + 角色设定 + 触发世界书 + 长短期总结）、
+ * 流式对话生成与 JSON 自动修复、AI 抽卡/补全、PNG/JSON 角色卡导入导出、
+ * 工作区备份迁移、AI 小说润色与多格式导出，并统一注册所有 IPC / 桥接动作。
+ */
 import { endpoint, field } from './store.mjs';
 import {
   isPng, toBase64, fromBase64,
@@ -23,6 +29,11 @@ function saveAttachment(file) {
   return { name: field(file.name, 'JSON 文件名', 255), content };
 }
 
+/**
+ * 创建工作区服务实例。
+ * @param {object} deps 平台注入依赖（store、modelRequest、媒体读写/清理、ttsRequest、notify）
+ * @returns {{ register: (handle: Function) => void, flushDrafts: () => void, close: () => void }}
+ */
 function createWorkspace({
   store, modelRequest, saveImage, saveAudio, saveText, saveBinary,
   readImageBytes, writeImageBytes, cleanupUnusedImages, cleanupUnusedAudio, ttsRequest, notify
@@ -44,6 +55,13 @@ function createWorkspace({
     store.editSession(id, session => { session.draft = pending.text; });
   }
 
+  /**
+   * 扫描最近 6 条历史消息与当前用户输入，匹配并返回角色世界书中被关键词触发的词条。
+   * @param {object} character 当前会话角色快照
+   * @param {Array<{ role: string, text: string }>} priorMessages 历史消息列表
+   * @param {string} currentText 本轮用户输入
+   * @returns {Array<{ keys: string[], content: string }>}
+   */
   function matchLorebook(character, priorMessages, currentText) {
     const entries = character?.lorebook;
     if (!Array.isArray(entries) || !entries.length) return [];
@@ -73,7 +91,7 @@ function createWorkspace({
       '前置提示词：\n' + (session.prePrompt || '（空）'),
       '只返回一个 JSON 对象，例如 {"shortSummary":"本轮事件","longSummary":"长期事实","reply":"角色回复"}。三个字段均为字符串，请正确转义引号、反斜杠和换行，且不要输出额外字段、Markdown 或 JSON 之外的文字。',
       'reply 是面向用户的本轮对话内容。shortSummary 概括最新事件、当下情境和待办。longSummary 汇总应长期保留的人物、关系、承诺及关键事实。',
-      '根据旧总结、当前输入和本轮回复更新两份总结。返回两份完整的更新版，每份最多 24000 字符。保留仍然有效的信息，不要编造事实。',
+      '根据旧总结、历史消息原文、当前输入和本轮回复更新两份总结。覆盖此前尚未归纳的历史消息，保留仍然有效的信息，不要编造事实。返回两份完整的更新版，每份最多 24000 字符。',
       general.minReply !== null && `reply 最少 ${general.minReply} 个字符。`,
       general.maxReply !== null && `reply 最多 ${general.maxReply} 个字符。`,
       '字数只计算 reply，按 Unicode 字符计数，包含标点及内部空格。'
@@ -396,14 +414,22 @@ function createWorkspace({
     };
   }
 
+  /**
+   * 发起一轮流式对话生成：组装混合上下文、推送 delta 打字机事件、校验并自动修复 JSON，
+   * 最终原子写入回复文本与更新后的短期/长期总结。
+   */
   function generateReply(id, message, profile, replyIndex) {
     const general = store.snapshot().general;
     const session = store.getSession(id);
     const prior = replyIndex === undefined ? session.messages : session.messages.slice(0, replyIndex - 1);
-    const context = replyIndex === undefined ? session : { ...session, shortSummary: '', longSummary: '', ...prior.at(-1)?.summary };
+    const context = replyIndex === undefined ? session : {
+      ...session, shortSummary: '', longSummary: '', summaryCoveredMessages: 0, ...prior.at(-1)?.summary
+    };
     const keepMessages = Math.max(0, Number(general.recentRounds ?? 4)) * 2;
-    const hasSummary = Boolean(context.shortSummary || context.longSummary);
-    const historySlice = hasSummary ? (keepMessages > 0 ? prior.slice(-keepMessages) : []) : prior;
+    const coverage = context.summaryCoveredMessages;
+    const covered = context.shortSummary && context.longSummary &&
+      Number.isInteger(coverage) && coverage >= 0 && coverage <= prior.length ? coverage : 0;
+    const historySlice = prior.slice(Math.min(covered, Math.max(0, prior.length - keepMessages)));
     const history = historySlice.map(({ role, text }) => ({ role, text }));
     const triggeredLore = matchLorebook(context.character, prior, message.text);
     const payload = {
@@ -452,15 +478,18 @@ function createWorkspace({
       const { shortSummary, longSummary, reply } = result;
       persistDraft(id);
       store.editSession(id, session => {
-        const answer = { role: 'assistant', text: reply, summary: { shortSummary, longSummary } };
+        const summaryCoveredMessages = shortSummary && longSummary ? prior.length + 2 : 0;
+        const summary = { shortSummary, longSummary, summaryCoveredMessages };
+        const answer = { role: 'assistant', text: reply, summary };
         if (replyIndex === undefined) {
           session.messages.push(message, answer);
         } else {
           const previous = session.messages[replyIndex];
           const userText = session.messages[replyIndex - 1].text;
           const variants = previous.variants?.map(variant => ({ userText, ...variant })) ?? [{
-            userText, text: previous.text, summary: previous.summary ?? {
-              shortSummary: session.shortSummary, longSummary: session.longSummary
+            userText, text: previous.text, summary: {
+              shortSummary: session.shortSummary, longSummary: session.longSummary,
+              summaryCoveredMessages: session.summaryCoveredMessages ?? 0
             }
           }];
           answer.variants = [...variants, { userText: text, text: reply, summary: answer.summary }];
@@ -468,8 +497,7 @@ function createWorkspace({
           session.messages[replyIndex - 1] = message;
           session.messages[replyIndex] = answer;
         }
-        session.shortSummary = shortSummary;
-        session.longSummary = longSummary;
+        Object.assign(session, summary);
         if (replyIndex === undefined && session.draft === text) session.draft = '';
         session.updatedAt = Date.now();
       });
@@ -648,6 +676,7 @@ function createWorkspace({
         Object.assign(reply, { text: variant.text, summary: variant.summary, activeVariant: variantIndex });
         session.shortSummary = variant.summary?.shortSummary ?? '';
         session.longSummary = variant.summary?.longSummary ?? '';
+        session.summaryCoveredMessages = variant.summary?.summaryCoveredMessages ?? 0;
         session.updatedAt = Date.now();
       };
       if (replyIndex < messages.length - 1) return store.branchSession(id, replyIndex, select);

@@ -1,3 +1,8 @@
+/**
+ * @file 桌面端原生 fetch 模型与 TTS 客户端。
+ * 兼容 OpenAI Chat Completions、OpenAI Responses 与 Anthropic Messages 协议，
+ * 支持 SSE 流式增量提取 reply、结构化输出自动降级、超时/手动取消与 /audio/speech 语音合成。
+ */
 const TEST_PROMPT = 'Reply with exactly this JSON object: {"ok":true}. Do not use Markdown.';
 const MAX_RESPONSE_CHARS = 4_000_000;
 
@@ -20,6 +25,11 @@ function list(value) {
   return Array.isArray(value) ? value : [];
 }
 
+/**
+ * 从尚未完整的流式 JSON 片段中增量提取并反转义 "reply" 字段文本，用于前端打字机实时展示。
+ * @param {string} raw 已累积的模型原始输出文本
+ * @returns {string} 当前已解码的 reply 正文
+ */
 function extractStreamingReply(raw) {
   const match = raw.match(/"reply"\s*:\s*"/);
   if (!match) return '';
@@ -50,6 +60,12 @@ function extractStreamingReply(raw) {
   return out;
 }
 
+/**
+ * 按指定协议格式与结构化输出兼容级别构造 HTTP 请求配置。
+ * @param {object} config 请求参数（format/url/model/key/system/messages/采样参数等）
+ * @param {number} [compatibilityLevel=0] 0=json_schema，1=json_object，2=纯文本无约束
+ * @returns {{ url: string, format: string, test: boolean, headers: Record<string, string>, body: string }}
+ */
 function buildRequest(config, compatibilityLevel = 0) {
   const test = config?.test === true;
   const schemaType = config?.schemaType ?? (test ? 'test' : 'conversation');
@@ -327,6 +343,13 @@ async function readEventStream(response, format, onDelta) {
   }
 }
 
+/**
+ * 发起一次可取消的模型请求，自动处理结构化输出 400/422 降级与 SSE 流式读取。
+ * @param {object} payload 请求配置
+ * @param {number} timeout 超时毫秒数
+ * @param {(replyText: string) => void} [onDelta] 流式 reply 增量回调
+ * @returns {{ result: Promise<string>, cancel: () => void }}
+ */
 function modelRequest(payload, timeout, onDelta) {
   const controller = new AbortController();
   let abortReason = null;
@@ -394,6 +417,12 @@ function modelRequest(payload, timeout, onDelta) {
   };
 }
 
+/**
+ * 调用 OpenAI 兼容 /audio/speech 接口合成语音并返回 Base64 音频数据。
+ * @param {{ url: string, key: string, model: string, voice: string, input: string }} options TTS 请求参数
+ * @param {number} [timeout=30000] 超时毫秒数
+ * @returns {Promise<{ mime: string, base64: string }>}
+ */
 async function ttsRequest({ url, key, model, voice, input }, timeout = 30000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);

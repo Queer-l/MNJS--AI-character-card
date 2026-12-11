@@ -1,3 +1,8 @@
+/**
+ * @file 跨平台共享工作区状态存储（桌面端与 Android 共用）。
+ * 管理模型配置、通用设置（含主题/采样/TTS/阅读器）、用户人设、角色卡（含世界书/多开场白/专属主题/音乐）、
+ * 会话记录、书架小说，以及工作区备份导入导出与资源引用追踪。
+ */
 const formats = Object.freeze({ chat: '/chat/completions', responses: '/responses', anthropic: '/messages' });
 const bubbleStyles = ['classic', 'rounded', 'outline', 'plain', 'glass', 'soft'];
 const defaultMusicChoices = ['mist', 'piano', 'rain', 'none'];
@@ -20,6 +25,14 @@ function readTags(input) {
   return [...new Set(field(input, '标签', 400, false).split(/[,，、\n]/).map(tag => tag.trim()).filter(Boolean))];
 }
 
+/**
+ * 校验并裁剪文本字段。
+ * @param {unknown} value 输入值
+ * @param {string} label 字段中文名称（用于报错提示）
+ * @param {number} limit 最大字符数
+ * @param {boolean} [required=true] 是否必填
+ * @returns {string}
+ */
 function field(value, label, limit, required = true) {
   if (typeof value !== 'string') throw new Error(`${label}格式有误`);
   const result = value.trim();
@@ -27,6 +40,13 @@ function field(value, label, limit, required = true) {
   return result;
 }
 
+/**
+ * 根据接口格式与基础地址构造最终请求 URL，禁止包含凭据、查询串与片段。
+ * @param {'chat'|'responses'|'anthropic'} format 接口格式
+ * @param {string} address 供应商地址
+ * @param {boolean} full 是否将其作为完整接口地址（不自动拼接后缀）
+ * @returns {string}
+ */
 function endpoint(format, address, full) {
   if (!Object.hasOwn(formats, format)) throw new Error('请选择有效的接口格式');
   address = field(address, '供应商地址', 2048);
@@ -41,6 +61,12 @@ function endpoint(format, address, full) {
   return url.origin + (path.endsWith(formats[format]) ? path : path + formats[format]);
 }
 
+/**
+ * 基于平台无关的读写与加解密适配器创建工作区 Store。
+ * @param {{ read: () => string|null, write: (content: string) => void }} storage 持久化读写适配器
+ * @param {{ isEncryptionAvailable: () => boolean, encrypt: (plain: string) => string, decrypt: (cipher: string) => string }} encryption 密钥加解密适配器
+ * @param {() => string} randomUUID UUID 生成函数
+ */
 function createStoreWithStorage(storage, encryption, randomUUID) {
   const saved = storage.read();
   let data = saved === null ? { profiles: [], activeId: null, sessions: [] } : JSON.parse(saved);
@@ -218,7 +244,10 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   function saveContext(id, key, input) {
     if (!Object.hasOwn(contextFields, key)) throw new Error('未知的对话设置');
     const value = field(input, contextFields[key], 24000, false);
-    editSession(id, session => { session[key] = value; });
+    editSession(id, session => {
+      if (key !== 'prePrompt' && value !== (session[key] ?? '')) session.summaryCoveredMessages = 0;
+      session[key] = value;
+    });
   }
 
   function getRole(id) {
@@ -390,7 +419,8 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     const session = {
       id: randomUUID(), messages, draft: selected?.role === 'user' ? selected.text : '', updatedAt: Date.now(),
       character: source.character, persona: source.persona, prePrompt: source.prePrompt,
-      shortSummary: context?.shortSummary, longSummary: context?.longSummary
+      shortSummary: context?.shortSummary, longSummary: context?.longSummary,
+      summaryCoveredMessages: context?.summaryCoveredMessages ?? 0
     };
     const branch = structuredClone(session);
     change?.(branch);
