@@ -6,8 +6,8 @@ const {
 } = require('./formats.cjs');
 
 function createWorkspace({
-  store, modelRequest, saveImage, saveAttachment, saveText, saveBinary,
-  readImageBytes, writeImageBytes, cleanupUnusedImages, ttsRequest, notify
+  store, modelRequest, saveImage, saveAudio, saveAttachment, saveText, saveBinary,
+  readImageBytes, writeImageBytes, cleanupUnusedImages, cleanupUnusedAudio, ttsRequest, notify
 }) {
   let running;
   const timers = new Map();
@@ -480,7 +480,12 @@ function createWorkspace({
     handle('importBackup', importBackup);
     handle('cleanupImages', () => {
       if (!cleanupUnusedImages) throw new Error('当前平台暂不支持清理冗余图片');
-      return cleanupUnusedImages(store.referencedImageKeys());
+      const img = cleanupUnusedImages(store.referencedImageKeys());
+      const aud = cleanupUnusedAudio ? cleanupUnusedAudio(store.referencedAudioKeys()) : { removed: 0, freedBytes: 0 };
+      return {
+        removed: img.removed + aud.removed,
+        freedBytes: img.freedBytes + aud.freedBytes
+      };
     });
     handle('exportRolePng', exportRolePng);
     handle('importRoleCard', importRoleCard);
@@ -520,11 +525,15 @@ function createWorkspace({
     });
     handle('saveRole', input => {
       const files = {};
-      for (const [name, label] of Object.entries({ cover: '角色图片', background: '聊天背景', attachment: 'JSON 设定文件' })) {
+      for (const [name, label] of Object.entries({ cover: '角色图片', background: '聊天背景', attachment: 'JSON 设定文件', music: '背景音乐' })) {
         if (input[name] === null) files[name] = null;
         else if (input[name] !== undefined) {
           try {
-            files[name] = name === 'attachment' ? saveAttachment(input[name]) : saveImage(input[name]);
+            if (name === 'attachment') files[name] = saveAttachment(input[name]);
+            else if (name === 'music') {
+              if (!saveAudio) throw new Error('当前平台暂不支持上传音频');
+              files[name] = saveAudio(input[name]);
+            } else files[name] = saveImage(input[name]);
           } catch (error) {
             throw new Error(`${label}：${error.message}`);
           }
@@ -534,6 +543,7 @@ function createWorkspace({
         id: input.id, name: input.name, description: input.description,
         prompt: input.prompt, greeting: input.greeting, tags: input.tags,
         alternateGreetings: input.alternateGreetings, lorebook: input.lorebook, voice: input.voice,
+        chatTheme: input.chatTheme, defaultMusic: input.defaultMusic,
         ...files
       });
     });

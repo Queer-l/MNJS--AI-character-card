@@ -5,7 +5,16 @@ const notice = document.querySelector('#notice');
 const statusButton = document.querySelector('#model-status');
 const formats = { chat: 'OpenAI 兼容', responses: 'OpenAI Responses', anthropic: 'Anthropic' };
 const contextLabels = { shortSummary: '短期总结', longSummary: '长期总结', prePrompt: '前置提示词' };
-const bubbleLabels = { classic: '经典', rounded: '圆角', outline: '描边', plain: '纯文本' };
+const bubbleLabels = { classic: '经典', rounded: '圆角', outline: '描边', plain: '纯文本', glass: '毛玻璃', soft: '柔和卡片' };
+const defaultMusicLabels = { mist: '默认 · 雾港星夜', piano: '暖光钢琴', rain: '雨夜书房', none: '关闭背景音乐' };
+const themePresets = [
+  { id: 'reset', label: '恢复默认', assistantColor: '', assistantTextColor: '', userColor: '', userTextColor: '' },
+  { id: 'forest', label: '森野绿', assistantColor: '#213328', assistantTextColor: '#e9f4ec', userColor: '#31523c', userTextColor: '#f1faf4' },
+  { id: 'ocean', label: '深海蓝', assistantColor: '#1d2d3e', assistantTextColor: '#e5f1fb', userColor: '#254463', userTextColor: '#eef6ff' },
+  { id: 'crimson', label: '绯红夜', assistantColor: '#362028', assistantTextColor: '#fbe9ee', userColor: '#562936', userTextColor: '#fff1f5' },
+  { id: 'violet', label: '紫罗兰', assistantColor: '#2a223b', assistantTextColor: '#efe9fc', userColor: '#433163', userTextColor: '#f6f2ff' },
+  { id: 'amber', label: '暖琥珀', assistantColor: '#362a1d', assistantTextColor: '#fbf1e4', userColor: '#574026', userTextColor: '#fff7ec' }
+];
 const fontSizeLabels = { small: '小', default: '标准', large: '大', 'extra-large': '特大' };
 const fontFamilyLabels = { default: '默认', sans: '黑体', serif: '宋体', mono: '等宽' };
 let data = { roles: [], sessions: [], profiles: [], books: [], activeId: null };
@@ -15,6 +24,12 @@ let chapterIndex = 0;
 let novelSearchQuery = '';
 let activeAudio = null;
 let speakingIndex = null;
+const bgmAudio = new Audio();
+bgmAudio.loop = true;
+let bgmVolume = Math.max(0, Math.min(1, Number(localStorage.getItem('mnjs-bgm-volume') ?? 0.35)));
+bgmAudio.volume = bgmVolume;
+let bgmState = { url: '', playing: false };
+let previewAudio = null;
 let roleId = null;
 let sessionId = null;
 let generation = null;
@@ -29,6 +44,7 @@ const imageAccept = desktop.roleImageAccept ?? '.png,.jpg,.jpeg';
 const roleFiles = [
   { key: 'cover', label: '角色图片', accept: imageAccept, limit: 8 * 1024 * 1024 },
   { key: 'background', label: '聊天背景', accept: imageAccept, limit: 8 * 1024 * 1024 },
+  { key: 'music', label: '自定义背景音乐', accept: '.mp3,.wav,.ogg,.m4a,.flac,audio/*', limit: 20 * 1024 * 1024 },
   { key: 'attachment', label: 'JSON 设定文件', accept: '.json', limit: 128 * 1024 }
 ];
 
@@ -126,7 +142,73 @@ function activeProfile() {
   return data.profiles.find(profile => profile.id === data.activeId);
 }
 
+function stopPreviewBgm() {
+  if (previewAudio) {
+    try { previewAudio.pause(); previewAudio.src = ''; } catch {}
+    previewAudio = null;
+  }
+}
+
+function stopBgm() {
+  bgmAudio.pause();
+  bgmState.playing = false;
+}
+
+function resolveRoleBgm(character) {
+  const live = character?.id ? data.roles.find(item => item.id === character.id) : null;
+  const music = live ? live.music : character?.music;
+  const preset = live ? (live.defaultMusic ?? 'mist') : (character?.defaultMusic ?? 'mist');
+  if (music?.key) {
+    const url = desktop.roleAudioUrl?.(music.key) ?? `role-audio://local/${encodeURIComponent(music.key)}`;
+    return { url, label: music.name };
+  }
+  if (preset && preset !== 'none' && Object.hasOwn(defaultMusicLabels, preset)) {
+    return { url: `bgm/${preset}.mp3`, label: defaultMusicLabels[preset] };
+  }
+  return null;
+}
+
+function resolveRoleTheme(character) {
+  const live = character?.id ? data.roles.find(item => item.id === character.id) : null;
+  return live ? live.chatTheme : character?.chatTheme;
+}
+
+function themeInlineStyle(theme) {
+  if (!theme) return '';
+  const vars = [];
+  if (theme.assistantColor) vars.push(`--assistant-bg:${theme.assistantColor}`);
+  if (theme.assistantTextColor) vars.push(`--assistant-fg:${theme.assistantTextColor}`);
+  if (theme.userColor) vars.push(`--user-bg:${theme.userColor}`);
+  if (theme.userTextColor) vars.push(`--user-fg:${theme.userTextColor}`);
+  return vars.join(';');
+}
+
+async function toggleBgm(bgm) {
+  if (!bgm) return;
+  if (bgmState.playing && bgmState.url === bgm.url) {
+    stopBgm();
+    render();
+    return;
+  }
+  stopPreviewBgm();
+  if (bgmState.url !== bgm.url) {
+    bgmAudio.src = bgm.url;
+    bgmState.url = bgm.url;
+  }
+  bgmAudio.volume = bgmVolume;
+  try {
+    await bgmAudio.play();
+    bgmState.playing = true;
+    render();
+  } catch {
+    bgmState.playing = false;
+    flash('无法播放该背景音乐，请检查音频文件');
+    render();
+  }
+}
+
 function go(next) {
+  if (next !== 'chat' && bgmState.playing) stopBgm();
   page = next;
   render();
 }
@@ -257,6 +339,10 @@ function rolePage() {
     ${role.lorebook?.length ? `<details class="character-setting"><summary>世界书词条（${role.lorebook.length}）</summary>${role.lorebook.map(e => `<p><strong>[${escape(e.keys.join(' / '))}]</strong>${e.enabled === false ? '（已停用）' : ''}<br>${escape(e.content)}</p>`).join('')}</details>` : ''}
     ${role.attachment ? `<details class="character-setting"><summary>JSON 设定文件 · ${escape(role.attachment.name)}</summary><pre>${escape(role.attachment.content)}</pre></details>` : ''}
     ${role.background ? `<details class="character-setting"><summary>聊天背景</summary>${roleImage(role.background, 'background-preview')}</details>` : ''}
+    <details class="character-setting"><summary>气泡样式与背景音乐</summary>
+      <p>角色气泡：${escape(role.chatTheme?.assistantBubble ? bubbleLabels[role.chatTheme.assistantBubble] : '跟随全局')}${role.chatTheme?.assistantColor ? ` · ${escape(role.chatTheme.assistantColor)}` : ''} ｜ 用户气泡：${escape(role.chatTheme?.userBubble ? bubbleLabels[role.chatTheme.userBubble] : '跟随全局')}${role.chatTheme?.userColor ? ` · ${escape(role.chatTheme.userColor)}` : ''}</p>
+      <p>背景音乐：${escape(role.music?.name ? `自定义 · ${role.music.name}` : (defaultMusicLabels[role.defaultMusic ?? 'mist'] || defaultMusicLabels.mist))}</p>
+    </details>
     <h2 class="task-heading">角色对话</h2>${listControls('搜索该角色的对话')}
     <div id="list-results">${sessionList(sessions)}</div>`;
 }
@@ -280,6 +366,12 @@ function chatPage() {
   if (!session) return '';
   const active = activeProfile();
   const character = session.character;
+  const theme = resolveRoleTheme(character);
+  const bgm = resolveRoleBgm(character);
+  if (bgmState.playing && (!bgm || bgmState.url !== bgm.url)) stopBgm();
+  const assistantStyle = bubbleStyle(theme?.assistantBubble || data.general?.assistantBubble);
+  const userStyle = bubbleStyle(theme?.userBubble || data.general?.userBubble);
+  const themeStyleAttr = themeInlineStyle(theme);
   const speaker = escape(character?.name || '助手');
   const pending = generation?.id === session.id ? generation : null;
   const messages = session.messages.map((message, index) => ({ ...message, index }));
@@ -292,8 +384,9 @@ function chatPage() {
       <div class="actions"><button data-action="novel-export" data-id="${escape(session.id)}">导出为小说</button>
       <button data-action="session-details" data-id="${escape(session.id)}">管理对话</button>
       <button data-action="session-delete" data-id="${escape(session.id)}">删除会话</button></div></header>
-      <div class="context-actions" aria-label="对话设置">${Object.entries(contextLabels).map(([key, label]) => `<button data-action="context-edit" data-id="${key}">${label}</button>`).join('')}</div>
-      <div class="message-stage">${roleImage(character?.background, 'chat-background')}<div class="messages" id="messages" data-assistant-bubble="${bubbleStyle(data.general?.assistantBubble)}" data-user-bubble="${bubbleStyle(data.general?.userBubble)}">${messages.map(message => `<article class="message ${message.role === 'user' ? 'user' : 'assistant'}"><small>${message.role === 'user' ? escape(session.persona?.name || '你') : speaker}</small><div ${message.index === undefined ? '' : `class="message-content" data-message-index="${message.index}" tabindex="0" aria-haspopup="dialog"`}>${renderRichText(message.text)}</div>
+      <div class="context-actions" aria-label="对话设置">${Object.entries(contextLabels).map(([key, label]) => `<button data-action="context-edit" data-id="${key}">${label}</button>`).join('')}
+      ${bgm ? `<div class="bgm-bar"><button data-action="bgm-toggle" aria-pressed="${bgmState.playing}">${bgmState.playing ? '⏸ 暂停音乐' : '♪ 播放音乐'} · ${escape(bgm.label.slice(0, 18))}</button><input type="range" id="bgm-volume" min="0" max="100" value="${Math.round(bgmVolume * 100)}" aria-label="音乐音量" title="音乐音量"></div>` : ''}</div>
+      <div class="message-stage">${roleImage(character?.background, 'chat-background')}<div class="messages" id="messages" data-assistant-bubble="${assistantStyle}" data-user-bubble="${userStyle}" ${themeStyleAttr ? `style="${themeStyleAttr}"` : ''}>${messages.map(message => `<article class="message ${message.role === 'user' ? 'user' : 'assistant'}"><small>${message.role === 'user' ? escape(session.persona?.name || '你') : speaker}</small><div ${message.index === undefined ? '' : `class="message-content" data-message-index="${message.index}" tabindex="0" aria-haspopup="dialog"`}>${renderRichText(message.text)}</div>
       <div class="message-meta">${message.role === 'assistant' && message.index !== undefined ? `<button class="reply-speak" data-action="message-speak" data-id="${message.index}">${speakingIndex === message.index ? '停止朗读' : '朗读'}</button>` : ''}${message.variants?.length > 1 ? `<button class="reply-versions" data-action="message-versions" data-id="${message.index}" ${generation?.id === session.id ? 'disabled' : ''}>回复 ${(message.activeVariant ?? 0) + 1} / ${message.variants.length}</button>` : ''}</div></article>`).join('')}
       ${pending ? `<article class="message assistant" role="status"><small>${speaker}</small><div id="streaming-reply">${pending.repairing ? '正在自动修复回复格式…' : pending.streamText ? renderRichText(pending.streamText) : pending.text ? '正在生成回复和总结…' : '正在重新生成回复…'}</div></article>` : ''}</div></div>
       <form id="composer" data-id="${session.id}">
@@ -655,6 +748,9 @@ function roleEditor(role = {}) {
   const disabled = activeProfile() ? '' : 'disabled';
   const altGreetings = (role.alternateGreetings ?? []).join('\n---\n');
   const lorebook = role.lorebook ?? [];
+  const theme = role.chatTheme ?? {};
+  const defaultMusic = role.defaultMusic ?? 'mist';
+  const previewStyle = themeInlineStyle(theme);
   openDialog(`<form data-form="role" data-id="${escape(role.id)}">
     <div class="role-editor-heading"><h2>${role.id ? '编辑角色卡' : '创建角色卡'}</h2>
     <div class="actions">${role.id ? '' : `<button type="button" data-action="role-draw" ${disabled}>AI 随机抽卡</button>`}
@@ -670,6 +766,34 @@ function roleEditor(role = {}) {
       <label>标签<input name="tags" value="${escape(tagText(role))}" maxlength="400" placeholder="用逗号分隔"></label>
       <label>专属朗读音色<input name="voice" value="${escape(role.voice ?? '')}" maxlength="100" placeholder="留空使用默认音色"></label>
     </div>
+    <fieldset class="theme-editor"><legend>专属聊天气泡样式与配色</legend>
+      <div class="reply-limits">
+        <label>角色气泡样式<select name="roleAssistantBubble"><option value="">跟随全局</option>${Object.entries(bubbleLabels).map(([v, n]) =>
+          `<option value="${v}" ${theme.assistantBubble === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        <label>用户气泡样式<select name="roleUserBubble"><option value="">跟随全局</option>${Object.entries(bubbleLabels).map(([v, n]) =>
+          `<option value="${v}" ${theme.userBubble === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      </div>
+      <div class="actions theme-presets">${themePresets.map(p =>
+        `<button type="button" class="preset-chip" data-action="theme-preset" data-id="${p.id}">${p.assistantColor ? `<span class="swatch" style="background:${p.assistantColor}"></span>` : ''}${p.label}</button>`).join('')}</div>
+      <div class="color-grid">
+        <label>角色气泡色<input type="color" name="roleAssistantColor" value="${escape(theme.assistantColor || '#272e28')}" data-active="${theme.assistantColor ? '1' : ''}"></label>
+        <label>角色文字色<input type="color" name="roleAssistantTextColor" value="${escape(theme.assistantTextColor || '#e9ece6')}" data-active="${theme.assistantTextColor ? '1' : ''}"></label>
+        <label>用户气泡色<input type="color" name="roleUserColor" value="${escape(theme.userColor || '#303c2e')}" data-active="${theme.userColor ? '1' : ''}"></label>
+        <label>用户文字色<input type="color" name="roleUserTextColor" value="${escape(theme.userTextColor || '#e9ece6')}" data-active="${theme.userTextColor ? '1' : ''}"></label>
+      </div>
+      <div class="bubble-preview role-bubble-preview" aria-label="专属气泡预览" data-assistant-bubble="${bubbleStyle(theme.assistantBubble || data.general?.assistantBubble)}" data-user-bubble="${bubbleStyle(theme.userBubble || data.general?.userBubble)}" ${previewStyle ? `style="${previewStyle}"` : ''}>
+        <article class="message assistant"><small>${escape(role.name || '角色')}</small><div>这是专属气泡样式与配色预览。</div></article>
+        <article class="message user"><small>你</small><div>看起来很有氛围！</div></article>
+      </div>
+    </fieldset>
+    <fieldset class="theme-editor"><legend>背景音乐（支持默认音乐或上传音频）</legend>
+      <div class="bgm-select-row">
+        <label>内置默认音乐<select name="defaultMusic">${Object.entries(defaultMusicLabels).map(([v, n]) =>
+          `<option value="${v}" ${defaultMusic === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        <button type="button" data-action="bgm-preview">试听默认</button>
+      </div>
+      <p class="muted">若下方上传了自定义音乐，将优先播放自定义音乐；移除后自动回到内置默认音乐。</p>
+    </fieldset>
     <fieldset class="lorebook-editor"><legend>世界书词条（关键词触发注入）</legend>
       <div id="lorebook-rows">${lorebook.map(loreRowHtml).join('')}</div>
       <button type="button" data-action="lore-add">＋ 添加世界书词条</button>
@@ -785,24 +909,47 @@ async function generateRoleForm(button, action) {
   }
 }
 
+function readRoleThemeFromForm(form) {
+  const colorVal = name => form.elements[name]?.dataset.active === '1' ? form.elements[name].value : '';
+  return {
+    assistantBubble: form.elements.roleAssistantBubble?.value || '',
+    userBubble: form.elements.roleUserBubble?.value || '',
+    assistantColor: colorVal('roleAssistantColor'),
+    assistantTextColor: colorVal('roleAssistantTextColor'),
+    userColor: colorVal('roleUserColor'),
+    userTextColor: colorVal('roleUserTextColor')
+  };
+}
+
+function updateRoleBubblePreview(form) {
+  const preview = form?.querySelector('.role-bubble-preview');
+  if (!preview) return;
+  const theme = readRoleThemeFromForm(form);
+  preview.dataset.assistantBubble = bubbleStyle(theme.assistantBubble || data.general?.assistantBubble);
+  preview.dataset.userBubble = bubbleStyle(theme.userBubble || data.general?.userBubble);
+  preview.setAttribute('style', themeInlineStyle(theme));
+}
+
 async function saveRoleForm(form, values) {
   for (const { key, label, limit } of roleFiles) {
     const file = form.elements[key].files[0];
     delete values[key];
     delete values[`remove-${key}`];
     if (file) {
-      if (file.size > limit) throw new Error(`${label}最大支持 ${key === 'attachment' ? '128 KB' : '8 MB'}`);
+      if (file.size > limit) throw new Error(`${label}最大支持 ${key === 'attachment' ? '128 KB' : key === 'music' ? '20 MB' : '8 MB'}`);
       let bytes;
       try {
         bytes = await file.arrayBuffer();
       } catch {
-        throw new Error(`${label}读取失败。请先将文件下载到手机，再重新选择。`);
+        throw new Error(`${label}读取失败。请先将文件下载到本机，再重新选择。`);
       }
       values[key] = { name: file.name, bytes };
     } else if (form.elements[`remove-${key}`]?.checked) {
       values[key] = null;
     }
   }
+  values.chatTheme = readRoleThemeFromForm(form);
+  for (const k of ['roleAssistantBubble', 'roleUserBubble', 'roleAssistantColor', 'roleAssistantTextColor', 'roleUserColor', 'roleUserTextColor']) delete values[k];
   values.lorebook = [...form.querySelectorAll('.lore-row')].map(row => ({
     keys: row.querySelector('[name="loreKeys"]').value,
     content: row.querySelector('[name="loreContent"]').value,
@@ -948,6 +1095,53 @@ const actions = {
     } finally {
       button.disabled = false;
     }
+  },
+  'bgm-toggle': async () => {
+    const session = data.sessions.find(item => item.id === sessionId);
+    if (!session) return;
+    await toggleBgm(resolveRoleBgm(session.character));
+  },
+  'bgm-preview': async (_id, button) => {
+    if (previewAudio) {
+      stopPreviewBgm();
+      button.textContent = '试听默认';
+      return;
+    }
+    const preset = button.form?.elements.defaultMusic?.value;
+    if (!preset || preset === 'none') { flash('当前选择了关闭背景音乐'); return; }
+    stopBgm();
+    previewAudio = new Audio(`bgm/${preset}.mp3`);
+    previewAudio.loop = true;
+    previewAudio.volume = bgmVolume;
+    try {
+      await previewAudio.play();
+      button.textContent = '停止试听';
+    } catch {
+      stopPreviewBgm();
+      flash('试听失败');
+    }
+  },
+  'theme-preset': (id, button) => {
+    const preset = themePresets.find(p => p.id === id);
+    const form = button.form;
+    if (!preset || !form) return;
+    const map = [
+      ['roleAssistantColor', preset.assistantColor, '#272e28'],
+      ['roleAssistantTextColor', preset.assistantTextColor, '#e9ece6'],
+      ['roleUserColor', preset.userColor, '#303c2e'],
+      ['roleUserTextColor', preset.userTextColor, '#e9ece6']
+    ];
+    for (const [fieldName, color, fallback] of map) {
+      const el = form.elements[fieldName];
+      if (!el) continue;
+      el.value = color || fallback;
+      el.dataset.active = color ? '1' : '';
+    }
+    if (id === 'reset') {
+      form.elements.roleAssistantBubble.value = '';
+      form.elements.roleUserBubble.value = '';
+    }
+    updateRoleBubblePreview(form);
   },
   'role-import': importRoleDialog,
   'role-export-png': async (id, button) => {
@@ -1124,10 +1318,18 @@ editor.addEventListener('cancel', event => {
 });
 
 editor.addEventListener('close', () => {
+  stopPreviewBgm();
   if (!editor.open) editor.replaceChildren();
 });
 
 editor.addEventListener('input', event => {
+  if (['roleAssistantColor', 'roleAssistantTextColor', 'roleUserColor', 'roleUserTextColor'].includes(event.target.name)) {
+    event.target.dataset.active = '1';
+    updateRoleBubblePreview(event.target.form);
+  }
+  if (['roleAssistantBubble', 'roleUserBubble'].includes(event.target.name)) {
+    updateRoleBubblePreview(event.target.form);
+  }
   if (['fontSize', 'fontFamily'].includes(event.target.name)) {
     const form = event.target.form;
     applyTypography(form.querySelector('.typography-preview'), {
@@ -1234,6 +1436,12 @@ view.addEventListener('change', async event => {
 });
 
 view.addEventListener('input', event => {
+  if (event.target.id === 'bgm-volume') {
+    bgmVolume = Math.max(0, Math.min(1, Number(event.target.value) / 100));
+    bgmAudio.volume = bgmVolume;
+    try { localStorage.setItem('mnjs-bgm-volume', String(bgmVolume)); } catch {}
+    return;
+  }
   if (event.target.id === 'novel-search') {
     novelSearchQuery = event.target.value;
     const chapter = readingBook?.chapters?.[chapterIndex];

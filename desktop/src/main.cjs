@@ -10,11 +10,14 @@ const { modelRequest, ttsRequest } = require('./model-client.cjs');
 let window;
 let workspace;
 const maxImageBytes = 8 * 1024 * 1024;
+const maxAudioBytes = 20 * 1024 * 1024;
 const maxJsonBytes = 128 * 1024;
 let assetDirectory;
+let audioDirectory;
 
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'role-image', privileges: { standard: true, secure: true } }
+  { scheme: 'role-image', privileges: { standard: true, secure: true } },
+  { scheme: 'role-audio', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }
 ]);
 
 function saveImage(file) {
@@ -116,6 +119,99 @@ function cleanupUnusedImages(referencedKeys) {
   return { removed, freedBytes };
 }
 
+function detectAudioExtension(bytes, filename = '') {
+  if (bytes.length < 12) return null;
+  if (bytes.subarray(0, 3).equals(Buffer.from('ID3')) || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)) return '.mp3';
+  if (bytes.subarray(0, 4).equals(Buffer.from('RIFF')) && bytes.subarray(8, 12).equals(Buffer.from('WAVE'))) return '.wav';
+  if (bytes.subarray(0, 4).equals(Buffer.from('OggS'))) return '.ogg';
+  if (bytes.subarray(0, 4).equals(Buffer.from('fLaC'))) return '.flac';
+  if (bytes.subarray(4, 8).equals(Buffer.from('ftyp'))) return '.m4a';
+  const ext = path.extname(filename).toLowerCase();
+  if (['.mp3', '.wav', '.ogg', '.m4a', '.flac'].includes(ext)) return ext;
+  return null;
+}
+
+const audioMimeTypes = {
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.m4a': 'audio/mp4',
+  '.flac': 'audio/flac'
+};
+
+function saveAudio(file) {
+  if (!(file.bytes instanceof ArrayBuffer) || !file.bytes.byteLength || file.bytes.byteLength > maxAudioBytes) {
+    throw new Error('音频大小须在 20 MB 以内');
+  }
+  const bytes = Buffer.from(file.bytes);
+  const ext = detectAudioExtension(bytes, file.name);
+  if (!ext) throw new Error('请选择 MP3、WAV、OGG、M4A 或 FLAC 格式的音频文件');
+  const name = field(file.name, '音频文件名', 255);
+  const key = createHash('sha256').update(bytes).digest('hex') + ext;
+  const target = path.join(audioDirectory, key);
+  if (!fs.existsSync(target)) {
+    const temporary = target + '.tmp';
+    try {
+      fs.writeFileSync(temporary, bytes);
+      fs.renameSync(temporary, target);
+    } finally {
+      fs.rmSync(temporary, { force: true });
+    }
+  }
+  return { key, name };
+}
+
+function cleanupUnusedAudio(referencedKeys) {
+  let removed = 0;
+  let freedBytes = 0;
+  for (const name of fs.readdirSync(audioDirectory)) {
+    if (!/^[a-f0-9]{64}\.(mp3|wav|ogg|m4a|flac)$/.test(name)) continue;
+    if (referencedKeys.has(name)) continue;
+    const full = path.join(audioDirectory, name);
+    try {
+      const stat = fs.statSync(full);
+      fs.rmSync(full, { force: true });
+      removed++;
+      freedBytes += stat.size;
+    } catch {}
+  }
+  return { removed, freedBytes };
+}
+
+function serveRoleAudio(request) {
+  const url = new URL(request.url);
+  const key = url.pathname.slice(1);
+  if (url.host !== 'local' || !/^[a-f0-9]{64}\.(mp3|wav|ogg|m4a|flac)$/.test(key)) return new Response(null, { status: 404 });
+  try {
+    const data = fs.readFileSync(path.join(audioDirectory, key));
+    const mime = audioMimeTypes[path.extname(key)] || 'audio/mpeg';
+    const range = request.headers.get('range');
+    if (range) {
+      const match = range.match(/bytes=(\d+)-(\d*)/);
+      if (match) {
+        const start = Number(match[1]);
+        const end = match[2] ? Math.min(Number(match[2]), data.length - 1) : data.length - 1;
+        if (start >= 0 && start <= end && start < data.length) {
+          return new Response(data.subarray(start, end + 1), {
+            status: 206,
+            headers: {
+              'Content-Type': mime,
+              'Accept-Ranges': 'bytes',
+              'Content-Range': `bytes ${start}-${end}/${data.length}`,
+              'Content-Length': String(end - start + 1)
+            }
+          });
+        }
+      }
+    }
+    return new Response(data, {
+      headers: { 'Content-Type': mime, 'Accept-Ranges': 'bytes', 'Content-Length': String(data.length) }
+    });
+  } catch {
+    return new Response(null, { status: 404 });
+  }
+}
+
 function serveRoleImage(request) {
   const url = new URL(request.url);
   const key = url.pathname.slice(1);
@@ -154,13 +250,16 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     const directory = app.getPath('userData');
     assetDirectory = path.join(directory, 'role-images');
+    audioDirectory = path.join(directory, 'role-audio');
     fs.mkdirSync(assetDirectory, { recursive: true });
+    fs.mkdirSync(audioDirectory, { recursive: true });
     protocol.handle('role-image', serveRoleImage);
+    protocol.handle('role-audio', serveRoleAudio);
     const store = createStore(path.join(directory, 'workspace.json'), safeStorage);
     importBundledRoles(store, assetDirectory);
     workspace = createWorkspace({
-      store, modelRequest, saveImage, saveAttachment, saveText, saveBinary,
-      readImageBytes, writeImageBytes, cleanupUnusedImages, ttsRequest, notify
+      store, modelRequest, saveImage, saveAudio, saveAttachment, saveText, saveBinary,
+      readImageBytes, writeImageBytes, cleanupUnusedImages, cleanupUnusedAudio, ttsRequest, notify
     });
     workspace.register(handle);
     window = new BrowserWindow({

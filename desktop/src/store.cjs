@@ -2,7 +2,8 @@ const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 
 const formats = Object.freeze({ chat: '/chat/completions', responses: '/responses', anthropic: '/messages' });
-const bubbleStyles = ['classic', 'rounded', 'outline', 'plain'];
+const bubbleStyles = ['classic', 'rounded', 'outline', 'plain', 'glass', 'soft'];
+const defaultMusicChoices = ['mist', 'piano', 'rain', 'none'];
 const fontSizes = ['small', 'default', 'large', 'extra-large'];
 const fontFamilies = ['default', 'sans', 'serif', 'mono'];
 const readerThemes = ['dark', 'sepia', 'paper'];
@@ -249,6 +250,12 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     const lorebook = input.lorebook === undefined
       ? previous?.lorebook ?? []
       : readLorebook(input.lorebook, randomUUID);
+    const chatTheme = input.chatTheme === undefined
+      ? previous?.chatTheme ?? null
+      : readChatTheme(input.chatTheme);
+    const defaultMusic = input.defaultMusic === undefined
+      ? (previous?.defaultMusic ?? 'mist')
+      : (defaultMusicChoices.includes(input.defaultMusic) ? input.defaultMusic : 'mist');
     const role = {
       id: previous?.id ?? randomUUID(),
       name: field(input.name, '角色名称', 60),
@@ -258,6 +265,9 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       alternateGreetings,
       lorebook,
       voice: input.voice === undefined ? previous?.voice ?? '' : field(input.voice ?? '', '朗读音色', 100, false),
+      chatTheme,
+      defaultMusic,
+      music: input.music === undefined ? previous?.music ?? null : input.music,
       tags: input.tags === undefined ? previous?.tags ?? [] : readTags(input.tags),
       favorite: previous?.favorite === true,
       pinned: previous?.pinned === true,
@@ -317,6 +327,13 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     }
     update(next => next.sessions.unshift(session));
     return session.id;
+  }
+
+  function referencedAudioKeys() {
+    const keys = new Set();
+    for (const role of data.roles) if (role.music?.key) keys.add(role.music.key);
+    for (const session of data.sessions) if (session.character?.music?.key) keys.add(session.character.music.key);
+    return keys;
   }
 
   function referencedImageKeys() {
@@ -431,8 +448,27 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     savePersona, deletePersona, activatePersona,
     saveContext, getRole, saveRole, deleteRole, newSession, getSession, branchSession, editSession,
     getBook, addBook, editBook, deleteBook, setListingFlag, saveSessionDetails,
-    referencedImageKeys, exportBackupData, importBackupData
+    referencedImageKeys, referencedAudioKeys, exportBackupData, importBackupData
   };
+}
+
+function readHexColor(value) {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  return /^#[0-9a-fA-F]{6}$/.test(trimmed) ? trimmed.toLowerCase() : '';
+}
+
+function readChatTheme(input) {
+  if (!input || typeof input !== 'object') return null;
+  const theme = {
+    assistantBubble: bubbleStyles.includes(input.assistantBubble) ? input.assistantBubble : '',
+    userBubble: bubbleStyles.includes(input.userBubble) ? input.userBubble : '',
+    assistantColor: readHexColor(input.assistantColor),
+    userColor: readHexColor(input.userColor),
+    assistantTextColor: readHexColor(input.assistantTextColor),
+    userTextColor: readHexColor(input.userTextColor)
+  };
+  return Object.values(theme).some(Boolean) ? theme : null;
 }
 
 function readGreetings(input) {

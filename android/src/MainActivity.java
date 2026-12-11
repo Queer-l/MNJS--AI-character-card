@@ -63,6 +63,9 @@ public final class MainActivity extends Activity {
                             return resource(path.endsWith(".png") ? "image/png" : "image/jpeg", null,
                                 bridge.openImage(path.substring("/role-images/".length())));
                         }
+                        if (path.matches("/bgm/(mist|piano|rain)\\.mp3")) {
+                            return resource("audio/mpeg", null, getAssets().open("web" + path));
+                        }
                         String mime = switch (path) {
                             case "/index.html" -> "text/html";
                             case "/style.css", "/mobile.css" -> "text/css";

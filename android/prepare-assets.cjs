@@ -14,6 +14,12 @@ html = html.replace('img-src \'self\' role-image:', 'img-src \'self\'')
   .replace('<script src="ui.js"', '<link rel="stylesheet" href="mobile.css">\n  <script src="platform.js" defer></script>\n  <script src="ui.js"');
 write('web/index.html', html);
 for (const name of ['ui.js', 'style.css', 'mnjs-icon.svg']) fs.copyFileSync(source('src', name), path.join(web, name));
+const bgmSource = source('src', 'bgm');
+if (fs.existsSync(bgmSource)) {
+  const bgmDest = path.join(web, 'bgm');
+  fs.mkdirSync(bgmDest, { recursive: true });
+  for (const name of fs.readdirSync(bgmSource)) fs.copyFileSync(path.join(bgmSource, name), path.join(bgmDest, name));
+}
 fs.copyFileSync(path.join(__dirname, 'web', 'mobile.css'), path.join(web, 'mobile.css'));
 
 const store = read(source('src', 'store.cjs'))
