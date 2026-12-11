@@ -533,6 +533,14 @@ function createWorkspace({
             else if (name === 'music') {
               if (!saveAudio) throw new Error('当前平台暂不支持上传音频');
               files[name] = saveAudio(input[name]);
+            } else if (typeof input[name]?.preset === 'string') {
+              if (!/^(avatars|backgrounds)\/[a-z0-9-]+\.svg$/.test(input[name].preset)) {
+                throw new Error('无效的内置预设图片');
+              }
+              files[name] = {
+                key: 'preset:' + input[name].preset,
+                name: field(input[name].name || input[name].preset, label, 120)
+              };
             } else files[name] = saveImage(input[name]);
           } catch (error) {
             throw new Error(`${label}：${error.message}`);

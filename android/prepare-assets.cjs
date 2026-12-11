@@ -20,6 +20,16 @@ if (fs.existsSync(bgmSource)) {
   fs.mkdirSync(bgmDest, { recursive: true });
   for (const name of fs.readdirSync(bgmSource)) fs.copyFileSync(path.join(bgmSource, name), path.join(bgmDest, name));
 }
+const presetsSource = source('src', 'presets');
+if (fs.existsSync(presetsSource)) {
+  for (const sub of ['avatars', 'backgrounds']) {
+    const srcSub = path.join(presetsSource, sub);
+    if (!fs.existsSync(srcSub)) continue;
+    const dstSub = path.join(web, 'presets', sub);
+    fs.mkdirSync(dstSub, { recursive: true });
+    for (const name of fs.readdirSync(srcSub)) fs.copyFileSync(path.join(srcSub, name), path.join(dstSub, name));
+  }
+}
 fs.copyFileSync(path.join(__dirname, 'web', 'mobile.css'), path.join(web, 'mobile.css'));
 
 const store = read(source('src', 'store.cjs'))

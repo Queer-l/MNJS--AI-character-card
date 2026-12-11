@@ -1,6 +1,6 @@
 {
   "name": "dzmm-personal",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "private": true,
   "description": "MNJS（模拟角色）",
   "main": "src/main.cjs",

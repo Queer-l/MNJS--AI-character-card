@@ -66,6 +66,9 @@ public final class MainActivity extends Activity {
                         if (path.matches("/bgm/(mist|piano|rain)\\.mp3")) {
                             return resource("audio/mpeg", null, getAssets().open("web" + path));
                         }
+                        if (path.matches("/presets/(avatars|backgrounds)/[a-z0-9-]+\\.svg")) {
+                            return resource("image/svg+xml", "UTF-8", getAssets().open("web" + path));
+                        }
                         String mime = switch (path) {
                             case "/index.html" -> "text/html";
                             case "/style.css", "/mobile.css" -> "text/css";

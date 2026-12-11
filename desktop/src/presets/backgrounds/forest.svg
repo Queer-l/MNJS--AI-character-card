@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="fsky" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0f1f1c"/><stop offset="65%" stop-color="#1a352c"/><stop offset="100%" stop-color="#0d1915"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="800" fill="url(#fsky)"/>
+  <circle cx="880" cy="170" r="68" fill="#e6f5dc" opacity="0.82"/>
+  <circle cx="880" cy="170" r="150" fill="#9ee0b8" opacity="0.14"/>
+  <path d="M0 540 Q300 440 600 520 T1200 490 L1200 800 L0 800 Z" fill="#13261f"/>
+  <g fill="#0c1a15">
+    <polygon points="120,260 40,620 200,620"/><polygon points="280,310 210,640 350,640"/>
+    <polygon points="460,340 400,650 520,650"/><polygon points="1030,270 950,640 1110,640"/>
+    <polygon points="1140,330 1070,660 1210,660"/>
+  </g>
+  <g fill="#c9ffaa" opacity="0.75">
+    <circle cx="240" cy="490" r="3.5"/><circle cx="380" cy="540" r="2.5"/><circle cx="540" cy="460" r="4"/>
+    <circle cx="690" cy="520" r="3"/><circle cx="790" cy="440" r="3.5"/><circle cx="960" cy="560" r="3"/>
+  </g>
+</svg>

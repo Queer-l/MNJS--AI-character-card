@@ -7,6 +7,24 @@ const formats = { chat: 'OpenAI 兼容', responses: 'OpenAI Responses', anthropi
 const contextLabels = { shortSummary: '短期总结', longSummary: '长期总结', prePrompt: '前置提示词' };
 const bubbleLabels = { classic: '经典', rounded: '圆角', outline: '描边', plain: '纯文本', glass: '毛玻璃', soft: '柔和卡片' };
 const defaultMusicLabels = { mist: '默认 · 雾港星夜', piano: '暖光钢琴', rain: '雨夜书房', none: '关闭背景音乐' };
+const avatarPresets = [
+  { preset: 'avatars/boy.svg', label: '黑发少年' },
+  { preset: 'avatars/girl.svg', label: '黑发少女' },
+  { preset: 'avatars/young-man.svg', label: '黑发青年' },
+  { preset: 'avatars/young-woman.svg', label: '黑发女青年' },
+  { preset: 'avatars/mid-man.svg', label: '黑发中年男' },
+  { preset: 'avatars/mid-woman.svg', label: '黑发中年女' },
+  { preset: 'avatars/elder-man.svg', label: '黑发男长者' },
+  { preset: 'avatars/elder-woman.svg', label: '黑发女长者' }
+];
+const backgroundPresets = [
+  { preset: 'backgrounds/study.svg', label: '暖灯书房' },
+  { preset: 'backgrounds/night-city.svg', label: '霓虹都市' },
+  { preset: 'backgrounds/forest.svg', label: '静谧森野' },
+  { preset: 'backgrounds/coast.svg', label: '雾港海岸' },
+  { preset: 'backgrounds/ancient.svg', label: '古风庭院' },
+  { preset: 'backgrounds/cyber.svg', label: '星空科幻' }
+];
 const themePresets = [
   { id: 'reset', label: '恢复默认', assistantColor: '', assistantTextColor: '', userColor: '', userTextColor: '' },
   { id: 'forest', label: '森野绿', assistantColor: '#213328', assistantTextColor: '#e9f4ec', userColor: '#31523c', userTextColor: '#f1faf4' },
@@ -239,7 +257,9 @@ function scrollChat() {
 
 function roleImage(asset, className) {
   if (!asset?.key) return '';
-  const url = desktop.roleImageUrl?.(asset.key) ?? `role-image://local/${encodeURIComponent(asset.key)}`;
+  const url = asset.key.startsWith('preset:')
+    ? `presets/${asset.key.slice(7)}`
+    : (desktop.roleImageUrl?.(asset.key) ?? `role-image://local/${encodeURIComponent(asset.key)}`);
   return `<img class="${className}" src="${escape(url)}" alt="">`;
 }
 
@@ -366,6 +386,8 @@ function chatPage() {
   if (!session) return '';
   const active = activeProfile();
   const character = session.character;
+  const liveRole = character?.id ? data.roles.find(item => item.id === character.id) : null;
+  const chatBg = liveRole ? liveRole.background : character?.background;
   const theme = resolveRoleTheme(character);
   const bgm = resolveRoleBgm(character);
   if (bgmState.playing && (!bgm || bgmState.url !== bgm.url)) stopBgm();
@@ -386,7 +408,7 @@ function chatPage() {
       <button data-action="session-delete" data-id="${escape(session.id)}">删除会话</button></div></header>
       <div class="context-actions" aria-label="对话设置">${Object.entries(contextLabels).map(([key, label]) => `<button data-action="context-edit" data-id="${key}">${label}</button>`).join('')}
       ${bgm ? `<div class="bgm-bar"><button data-action="bgm-toggle" aria-pressed="${bgmState.playing}">${bgmState.playing ? '⏸ 暂停音乐' : '♪ 播放音乐'} · ${escape(bgm.label.slice(0, 18))}</button><input type="range" id="bgm-volume" min="0" max="100" value="${Math.round(bgmVolume * 100)}" aria-label="音乐音量" title="音乐音量"></div>` : ''}</div>
-      <div class="message-stage">${roleImage(character?.background, 'chat-background')}<div class="messages" id="messages" data-assistant-bubble="${assistantStyle}" data-user-bubble="${userStyle}" ${themeStyleAttr ? `style="${themeStyleAttr}"` : ''}>${messages.map(message => `<article class="message ${message.role === 'user' ? 'user' : 'assistant'}"><small>${message.role === 'user' ? escape(session.persona?.name || '你') : speaker}</small><div ${message.index === undefined ? '' : `class="message-content" data-message-index="${message.index}" tabindex="0" aria-haspopup="dialog"`}>${renderRichText(message.text)}</div>
+      <div class="message-stage">${roleImage(chatBg, 'chat-background')}<div class="messages" id="messages" data-assistant-bubble="${assistantStyle}" data-user-bubble="${userStyle}" ${themeStyleAttr ? `style="${themeStyleAttr}"` : ''}>${messages.map(message => `<article class="message ${message.role === 'user' ? 'user' : 'assistant'}"><small>${message.role === 'user' ? escape(session.persona?.name || '你') : speaker}</small><div ${message.index === undefined ? '' : `class="message-content" data-message-index="${message.index}" tabindex="0" aria-haspopup="dialog"`}>${renderRichText(message.text)}</div>
       <div class="message-meta">${message.role === 'assistant' && message.index !== undefined ? `<button class="reply-speak" data-action="message-speak" data-id="${message.index}">${speakingIndex === message.index ? '停止朗读' : '朗读'}</button>` : ''}${message.variants?.length > 1 ? `<button class="reply-versions" data-action="message-versions" data-id="${message.index}" ${generation?.id === session.id ? 'disabled' : ''}>回复 ${(message.activeVariant ?? 0) + 1} / ${message.variants.length}</button>` : ''}</div></article>`).join('')}
       ${pending ? `<article class="message assistant" role="status"><small>${speaker}</small><div id="streaming-reply">${pending.repairing ? '正在自动修复回复格式…' : pending.streamText ? renderRichText(pending.streamText) : pending.text ? '正在生成回复和总结…' : '正在重新生成回复…'}</div></article>` : ''}</div></div>
       <form id="composer" data-id="${session.id}">
@@ -735,6 +757,17 @@ async function syncNovel(id, sourceId, roundsPerChapter, form) {
   flash(added ? `已续更 ${added} 轮对话` : '当前没有新增对话');
 }
 
+function presetPickerHtml(kind, items, currentKey) {
+  const selected = currentKey?.startsWith('preset:') ? currentKey.slice(7) : '';
+  return `<div class="preset-picker">
+    <input type="hidden" name="${kind}Preset" value="${escape(selected)}">
+    <div class="preset-grid ${kind === 'cover' ? 'avatar-grid' : 'bg-grid'}">${items.map(item => `
+      <button type="button" class="preset-tile ${selected === item.preset ? 'selected' : ''}" data-action="preset-pick" data-kind="${kind}" data-id="${escape(item.preset)}" data-label="${escape(item.label)}" aria-pressed="${selected === item.preset}">
+        <img src="presets/${escape(item.preset)}" alt="">
+        <span>${escape(item.label)}</span>
+      </button>`).join('')}</div>
+  </div>`;
+}
 function loreRowHtml(entry = {}) {
   return `<div class="lore-row">
     <input name="loreKeys" value="${escape((entry.keys ?? []).join(', '))}" placeholder="触发关键词（逗号分隔）" maxlength="400">
@@ -800,6 +833,8 @@ function roleEditor(role = {}) {
     </fieldset>
     ${roleFiles.map(({ key, label, accept }) => `
       <div class="attachment-field"><label>${label}<input type="file" name="${key}" accept="${accept}"></label>
+      ${key === 'cover' ? presetPickerHtml('cover', avatarPresets, role.cover?.key) : ''}
+      ${key === 'background' ? presetPickerHtml('background', backgroundPresets, role.background?.key) : ''}
       ${role[key] ? `<label class="check"><input type="checkbox" name="remove-${key}">移除 ${escape(role[key].name)}</label>` : ''}</div>`).join('')}
     <div class="form-error" role="alert"></div>
     <footer><button type="button" data-action="dialog-close">取消</button><button class="primary">保存角色卡</button></footer>
@@ -921,20 +956,36 @@ function readRoleThemeFromForm(form) {
   };
 }
 
+function applyRoleThemeVars(element, theme) {
+  if (!element) return;
+  const entries = [
+    ['--assistant-bg', theme?.assistantColor || ''],
+    ['--assistant-fg', theme?.assistantTextColor || ''],
+    ['--user-bg', theme?.userColor || ''],
+    ['--user-fg', theme?.userTextColor || '']
+  ];
+  for (const [prop, val] of entries) {
+    if (val) element.style.setProperty(prop, val);
+    else element.style.removeProperty(prop);
+  }
+}
+
 function updateRoleBubblePreview(form) {
   const preview = form?.querySelector('.role-bubble-preview');
   if (!preview) return;
   const theme = readRoleThemeFromForm(form);
   preview.dataset.assistantBubble = bubbleStyle(theme.assistantBubble || data.general?.assistantBubble);
   preview.dataset.userBubble = bubbleStyle(theme.userBubble || data.general?.userBubble);
-  preview.setAttribute('style', themeInlineStyle(theme));
+  applyRoleThemeVars(preview, theme);
 }
 
 async function saveRoleForm(form, values) {
   for (const { key, label, limit } of roleFiles) {
     const file = form.elements[key].files[0];
+    const presetVal = form.elements[`${key}Preset`]?.value || '';
     delete values[key];
     delete values[`remove-${key}`];
+    delete values[`${key}Preset`];
     if (file) {
       if (file.size > limit) throw new Error(`${label}最大支持 ${key === 'attachment' ? '128 KB' : key === 'music' ? '20 MB' : '8 MB'}`);
       let bytes;
@@ -946,6 +997,10 @@ async function saveRoleForm(form, values) {
       values[key] = { name: file.name, bytes };
     } else if (form.elements[`remove-${key}`]?.checked) {
       values[key] = null;
+    } else if (presetVal) {
+      const list = key === 'cover' ? avatarPresets : backgroundPresets;
+      const item = list.find(entry => entry.preset === presetVal);
+      if (item) values[key] = { preset: item.preset, name: `内置 · ${item.label}` };
     }
   }
   values.chatTheme = readRoleThemeFromForm(form);
@@ -1119,6 +1174,23 @@ const actions = {
     } catch {
       stopPreviewBgm();
       flash('试听失败');
+    }
+  },
+  'preset-pick': (presetId, button) => {
+    const kind = button.dataset.kind;
+    const form = button.form;
+    if (!form || !kind) return;
+    const hidden = form.elements[`${kind}Preset`];
+    const next = hidden.value === presetId ? '' : presetId;
+    hidden.value = next;
+    for (const tile of form.querySelectorAll(`.preset-tile[data-kind="${kind}"]`)) {
+      const active = tile.dataset.id === next;
+      tile.classList.toggle('selected', active);
+      tile.setAttribute('aria-pressed', String(active));
+    }
+    if (next) {
+      if (form.elements[kind]) form.elements[kind].value = '';
+      if (form.elements[`remove-${kind}`]) form.elements[`remove-${kind}`].checked = false;
     }
   },
   'theme-preset': (id, button) => {
@@ -1322,7 +1394,16 @@ editor.addEventListener('close', () => {
   if (!editor.open) editor.replaceChildren();
 });
 
-editor.addEventListener('input', event => {
+function handleEditorThemeEvent(event) {
+  if (['cover', 'background'].includes(event.target.name) && event.target.files?.length) {
+    const kind = event.target.name;
+    const form = event.target.form;
+    if (form?.elements[`${kind}Preset`]) form.elements[`${kind}Preset`].value = '';
+    for (const tile of form?.querySelectorAll(`.preset-tile[data-kind="${kind}"]`) ?? []) {
+      tile.classList.remove('selected');
+      tile.setAttribute('aria-pressed', 'false');
+    }
+  }
   if (['roleAssistantColor', 'roleAssistantTextColor', 'roleUserColor', 'roleUserTextColor'].includes(event.target.name)) {
     event.target.dataset.active = '1';
     updateRoleBubblePreview(event.target.form);
@@ -1330,6 +1411,12 @@ editor.addEventListener('input', event => {
   if (['roleAssistantBubble', 'roleUserBubble'].includes(event.target.name)) {
     updateRoleBubblePreview(event.target.form);
   }
+}
+
+editor.addEventListener('change', handleEditorThemeEvent);
+
+editor.addEventListener('input', event => {
+  handleEditorThemeEvent(event);
   if (['fontSize', 'fontFamily'].includes(event.target.name)) {
     const form = event.target.form;
     applyTypography(form.querySelector('.typography-preview'), {
