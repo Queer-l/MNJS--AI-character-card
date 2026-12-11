@@ -18,7 +18,7 @@ if (-not (Test-Path -LiteralPath $platform) -or -not (Test-Path -LiteralPath "$t
 }
 $platform = (Resolve-Path -LiteralPath $platform).Path
 $toolsDir = (Resolve-Path -LiteralPath $toolsDir).Path
-$desktop = (Resolve-Path -LiteralPath "$PSScriptRoot/../desktop").Path
+$shared = (Resolve-Path -LiteralPath "$PSScriptRoot/../shared").Path
 $javaHome = $env:JAVA_HOME
 if (-not $javaHome) {
     $javaHome = (& java -XshowSettings:properties -version 2>&1 | ForEach-Object { "$_" } |
@@ -42,14 +42,14 @@ try {
     Invoke-BuildStep node @("$PSScriptRoot/prepare-assets.cjs", $assets)
     $sources = @(Get-ChildItem "$PSScriptRoot/src" -Filter '*.java' | Select-Object -ExpandProperty FullName)
     Invoke-BuildStep javac (@('--release','17','-encoding','UTF-8','-cp',$platform,'-d',$classes,
-        "$desktop/engine/Json.java","$desktop/engine/ModelProtocol.java") + $sources)
+        "$shared/java/Json.java","$shared/java/ModelProtocol.java") + $sources)
     $compiled = @(Get-ChildItem $classes -Recurse -Filter '*.class' | Select-Object -ExpandProperty FullName)
     Invoke-BuildStep "$toolsDir/d8.bat" (@('--min-api','31','--lib',$platform,'--output',$dex) + $compiled)
     $unsigned = Join-Path $stage 'unsigned.apk'
     $iconResources = Join-Path $stage 'res/mipmap-xxxhdpi'
     New-Item -ItemType Directory -Force -Path $iconResources | Out-Null
     $icon = Join-Path $iconResources 'mnjs_icon.png'
-    Copy-Item -LiteralPath "$desktop/src/mnjs-icon.png" -Destination $icon
+    Copy-Item -LiteralPath "$shared/web/mnjs-icon.png" -Destination $icon
     Invoke-BuildStep "$toolsDir/aapt2.exe" @('compile',$icon,'-o',$stage)
     $compiledIcon = Join-Path $stage 'mipmap-xxxhdpi_mnjs_icon.png.flat'
     Invoke-BuildStep "$toolsDir/aapt2.exe" @('link','-I',$platform,'--manifest',"$PSScriptRoot/AndroidManifest.xml",'-o',$unsigned,$compiledIcon)

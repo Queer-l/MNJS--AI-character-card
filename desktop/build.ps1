@@ -26,6 +26,9 @@ try {
     Rename-Item -LiteralPath "$bundle/electron.exe" -NewName 'MNJS.exe'
     & "$PSScriptRoot/set-exe-icon.ps1" -Executable "$bundle/MNJS.exe" -Icon "$PSScriptRoot/mnjs-icon.ico"
     Copy-Item -LiteralPath "$PSScriptRoot/src", "$PSScriptRoot/package.json" -Destination $application -Recurse
+    $shared = Join-Path $bundle 'resources/shared'
+    New-Item -ItemType Directory -Path $shared | Out-Null
+    Copy-Item -LiteralPath "$PSScriptRoot/../shared/core", "$PSScriptRoot/../shared/web" -Destination $shared -Recurse
 
     & tar.exe -a -cf $archive -C $stage MNJS
     if ($LASTEXITCODE -ne 0) { throw 'Windows ZIP creation failed.' }

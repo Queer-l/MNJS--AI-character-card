@@ -6,8 +6,8 @@
   "main": "src/main.cjs",
   "scripts": {
     "start": "electron .",
-    "build:engine": "javac --release 17 -encoding UTF-8 -d .build engine/ModelEngine.java engine/ModelProtocol.java engine/Json.java",
-    "check": "node --check src/main.cjs && node --check src/model-client.cjs && node --check src/formats.cjs && node --check src/store.cjs && node --check src/workspace.cjs && node --check src/role-pack.cjs && node --check src/preload.cjs && node --check src/ui.js"
+    "build:engine": "javac --release 17 -encoding UTF-8 -d .build engine/ModelEngine.java ../shared/java/ModelProtocol.java ../shared/java/Json.java",
+    "check": "node --check src/main.cjs && node --check src/model-client.cjs && node --check src/store.cjs && node --check src/role-pack.cjs && node --check src/preload.cjs && node --check ../shared/core/store.mjs && node --check ../shared/core/formats.mjs && node --check ../shared/core/workspace.mjs && node --check ../shared/web/ui.js"
   },
   "devDependencies": {
     "electron": "^39.8.0"

@@ -2,8 +2,9 @@ const { app, BrowserWindow, ipcMain, safeStorage, dialog, nativeImage, protocol 
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { field, createStore } = require('./store.cjs');
-const { createWorkspace } = require('./workspace.cjs');
+const { createStore } = require('./store.cjs');
+const { field } = require('../../shared/core/store.mjs');
+const { createWorkspace } = require('../../shared/core/workspace.mjs');
 const { importBundledRoles } = require('./role-pack.cjs');
 const { modelRequest, ttsRequest } = require('./model-client.cjs');
 
@@ -11,7 +12,7 @@ let window;
 let workspace;
 const maxImageBytes = 8 * 1024 * 1024;
 const maxAudioBytes = 20 * 1024 * 1024;
-const maxJsonBytes = 128 * 1024;
+const webDirectory = path.resolve(__dirname, '../../shared/web');
 let assetDirectory;
 let audioDirectory;
 
@@ -43,22 +44,6 @@ function saveImage(file) {
     }
   }
   return { key, name };
-}
-
-function saveAttachment(file) {
-  if (!(file.bytes instanceof ArrayBuffer) || file.bytes.byteLength > maxJsonBytes) {
-    throw new Error('JSON 设定文件须在 128 KB 以内');
-  }
-  let content;
-  try {
-    const source = new TextDecoder('utf-8', { fatal: true }).decode(file.bytes);
-    const value = JSON.parse(source);
-    if (!value || typeof value !== 'object') throw new Error();
-    content = source.trim();
-  } catch {
-    throw new Error('请选择包含对象或数组的 UTF-8 JSON 设定文件');
-  }
-  return { name: field(file.name, 'JSON 文件名', 255), content };
 }
 
 async function saveText(filename, text, filterName = '文本文档', extensions = ['txt']) {
@@ -258,13 +243,13 @@ if (!app.requestSingleInstanceLock()) {
     const store = createStore(path.join(directory, 'workspace.json'), safeStorage);
     importBundledRoles(store, assetDirectory);
     workspace = createWorkspace({
-      store, modelRequest, saveImage, saveAudio, saveAttachment, saveText, saveBinary,
+      store, modelRequest, saveImage, saveAudio, saveText, saveBinary,
       readImageBytes, writeImageBytes, cleanupUnusedImages, cleanupUnusedAudio, ttsRequest, notify
     });
     workspace.register(handle);
     window = new BrowserWindow({
       title: 'MNJS（模拟角色）',
-      icon: path.join(__dirname, 'mnjs-icon.png'),
+      icon: path.join(webDirectory, 'mnjs-icon.png'),
       width: 1220, height: 830, minWidth: 740, minHeight: 560,
       backgroundColor: '#16191a',
       webPreferences: {
@@ -276,7 +261,7 @@ if (!app.requestSingleInstanceLock()) {
     });
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     window.webContents.on('will-navigate', event => event.preventDefault());
-    window.loadFile(path.join(__dirname, 'index.html'));
+    return window.loadFile(path.join(webDirectory, 'index.html'));
   }).catch(() => {
     dialog.showErrorBox('启动失败', '无法读取本地工作台数据。请检查应用数据目录中的 workspace.json。');
     app.quit();

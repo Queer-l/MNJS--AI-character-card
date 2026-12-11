@@ -72,7 +72,7 @@ public final class MainActivity extends Activity {
                         String mime = switch (path) {
                             case "/index.html" -> "text/html";
                             case "/style.css", "/mobile.css" -> "text/css";
-                            case "/ui.js", "/platform.js" -> "text/javascript";
+                            case "/ui.js", "/platform.mjs", "/core/store.mjs", "/core/workspace.mjs", "/core/formats.mjs" -> "text/javascript";
                             case "/mnjs-icon.svg" -> "image/svg+xml";
                             default -> null;
                         };

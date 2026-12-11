@@ -1,4 +1,7 @@
-(() => {
+import { createStoreWithStorage, field } from './core/store.mjs';
+import { createWorkspace } from './core/workspace.mjs';
+
+function initializePlatform() {
   const native = window.DZMMNative;
 
   function access(action, value = null) {
@@ -49,7 +52,7 @@
 
   let listener;
   const workspace = createWorkspace({
-    store, modelRequest, saveImage, saveAttachment,
+    store, modelRequest, saveImage,
     saveText: (filename, text) => new Promise((resolve, reject) => {
       if (window.dzmmNovelSaved) {
         reject(new Error('已有小说正在保存'));
@@ -84,4 +87,7 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) workspace.flushDrafts();
   });
-})();
+}
+
+initializePlatform();
+await import('./ui.js');

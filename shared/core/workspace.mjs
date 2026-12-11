@@ -1,12 +1,30 @@
-const { endpoint, field } = require('./store.cjs');
-const {
+import { endpoint, field } from './store.mjs';
+import {
   isPng, toBase64, fromBase64,
   embedRoleInPng, extractCharaFromPng, parseCharacterCard,
   novelToMarkdown, novelToEpub
-} = require('./formats.cjs');
+} from './formats.mjs';
+
+const maxJsonBytes = 128 * 1024;
+
+function saveAttachment(file) {
+  if (!(file.bytes instanceof ArrayBuffer) || file.bytes.byteLength > maxJsonBytes) {
+    throw new Error('JSON 设定文件须在 128 KB 以内');
+  }
+  let content;
+  try {
+    const source = new TextDecoder('utf-8', { fatal: true }).decode(file.bytes);
+    const value = JSON.parse(source);
+    if (!value || typeof value !== 'object') throw new Error();
+    content = source.trim();
+  } catch {
+    throw new Error('请选择包含对象或数组的 UTF-8 JSON 设定文件');
+  }
+  return { name: field(file.name, 'JSON 文件名', 255), content };
+}
 
 function createWorkspace({
-  store, modelRequest, saveImage, saveAudio, saveAttachment, saveText, saveBinary,
+  store, modelRequest, saveImage, saveAudio, saveText, saveBinary,
   readImageBytes, writeImageBytes, cleanupUnusedImages, cleanupUnusedAudio, ttsRequest, notify
 }) {
   let running;
@@ -651,4 +669,4 @@ function createWorkspace({
   } };
 }
 
-module.exports = { createWorkspace };
+export { createWorkspace };

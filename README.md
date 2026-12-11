@@ -32,4 +32,5 @@ Git 会忽略本机的 `desktop/role-packs/`、`android/starter-roles.json`、`r
 ## 从源码运行与构建
 
 - Windows 端使用 Electron，运行与打包命令见 [Windows 说明](desktop/README.md)。
-- Android 端复用桌面界面和模型协议，SDK 要求与构建命令见 [Android 说明](android/README.md)。
+- Android 端使用 WebView 和原生桥接，SDK 要求与构建命令见 [Android 说明](android/README.md)。
+- 两端共用 `shared/web` 的界面与资源、`shared/core` 的工作区逻辑和文件格式。Java 模型协议位于 `shared/java`。

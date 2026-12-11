@@ -405,7 +405,7 @@ function novelToEpub(book) {
   return buildZipStore(files);
 }
 
-module.exports = {
+export {
   isPng, toBase64, fromBase64,
   embedRoleInPng, extractCharaFromPng, parseCharacterCard, roleToCardV2,
   novelToMarkdown, novelToEpub
