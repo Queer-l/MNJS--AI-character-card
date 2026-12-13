@@ -15,16 +15,6 @@ const formats = { chat: 'OpenAI 兼容', responses: 'OpenAI Responses', anthropi
 const contextLabels = { shortSummary: '短期总结', longSummary: '长期总结', prePrompt: '前置提示词' };
 const bubbleLabels = { classic: '经典', rounded: '圆角', outline: '描边', plain: '纯文本', glass: '毛玻璃', soft: '柔和卡片' };
 const defaultMusicLabels = { mist: '默认 · 雾港星夜', piano: '暖光钢琴', rain: '雨夜书房', none: '关闭背景音乐' };
-const avatarPresets = [
-  { preset: 'avatars/boy.svg', label: '黑发少年' },
-  { preset: 'avatars/girl.svg', label: '黑发少女' },
-  { preset: 'avatars/young-man.svg', label: '黑发青年' },
-  { preset: 'avatars/young-woman.svg', label: '黑发女青年' },
-  { preset: 'avatars/mid-man.svg', label: '黑发中年男' },
-  { preset: 'avatars/mid-woman.svg', label: '黑发中年女' },
-  { preset: 'avatars/elder-man.svg', label: '黑发男长者' },
-  { preset: 'avatars/elder-woman.svg', label: '黑发女长者' }
-];
 const backgroundPresets = [
   { preset: 'backgrounds/study.svg', label: '暖灯书房' },
   { preset: 'backgrounds/night-city.svg', label: '霓虹都市' },
@@ -55,6 +45,10 @@ const settingsTabs = [
 let settingsTab = 'appearance';
 let roleTagFilter = '';
 let chatDrawerOpen = typeof window !== 'undefined' ? window.innerWidth >= 1020 : true;
+let sidebarCollapsed = typeof window !== 'undefined' ? window.innerWidth <= 640 : false;
+const WELCOME_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const BUILTIN_GUIDE_ID = 'builtin-guide';
+let welcomeChecked = false;
 const fontSizeLabels = { small: '小', default: '标准', large: '大', 'extra-large': '特大' };
 const fontFamilyLabels = { default: '默认', sans: '黑体', serif: '宋体', mono: '等宽' };
 let data = { roles: [], sessions: [], profiles: [], books: [], activeId: null };
@@ -62,6 +56,7 @@ let page = 'roles';
 let readingBook;
 let chapterIndex = 0;
 let novelSearchQuery = '';
+let shelfSearchQuery = '';
 let activeAudio = null;
 let speakingIndex = null;
 const bgmAudio = new Audio();
@@ -254,6 +249,27 @@ async function toggleBgm(bgm) {
   }
 }
 
+function applySidebarState() {
+  document.body.classList.toggle('sidebar-collapsed', sidebarCollapsed);
+  const openBtn = document.querySelector('#sidebar-open');
+  const closeBtn = document.querySelector('#sidebar-close');
+  if (openBtn) openBtn.setAttribute('aria-expanded', String(!sidebarCollapsed));
+  if (closeBtn) closeBtn.setAttribute('aria-expanded', String(!sidebarCollapsed));
+}
+
+function setSidebarCollapsed(collapsed) {
+  sidebarCollapsed = Boolean(collapsed);
+  applySidebarState();
+}
+
+const rouletteUI = createRouletteUI({
+  view, call, escape, flash, openDialog, editor, refresh,
+  canGenerate: () => Boolean(activeProfile()),
+  hasBook: id => data.books.some(book => book.id === id),
+  openShelf: () => go('shelf'),
+  repaint: () => { if (page === 'roulette') render(); }
+});
+
 function go(next) {
   if (next !== 'chat' && bgmState.playing) stopBgm();
   page = next;
@@ -263,18 +279,21 @@ function go(next) {
 function render() {
   applyTypography(document.documentElement, data.general);
   document.documentElement.dataset.appTheme = data.general?.appTheme || 'emerald';
+  applySidebarState();
   const profileScroll = view.querySelector('.profile-list')?.scrollTop ?? 0;
   const chapterScroll = view.querySelector('.chapter-content')?.scrollTop ?? 0;
   const active = activeProfile();
   statusButton.innerHTML = `<span class="signal ${active ? 'connected' : ''}"></span><span><strong>${escape(active?.name ?? '离线模式')}</strong><small>${active ? '当前模型配置' : '点击前往设置配置模型'}</small></span><span class="arrow">›</span>`;
   for (const button of document.querySelectorAll('.nav-item')) {
     if (button.dataset.page === page || (page === 'role' && button.dataset.page === 'roles') ||
-        (page === 'novel' && button.dataset.page === 'shelf')) button.setAttribute('aria-current', 'page');
+        (page === 'novel' && button.dataset.page === 'shelf') ||
+        (page === 'roulette' && button.dataset.page === 'plaza')) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   }
   view.dataset.view = page;
   view.innerHTML = ({ roles: rolesPage, role: rolePage, recent: recentPage, chat: chatPage,
-    shelf: shelfPage, novel: novelPage, mine: minePage })[page]();
+    shelf: shelfPage, novel: novelPage, plaza: plazaPage, roulette: rouletteUI.render, mine: minePage })[page]();
+  if (page === 'roulette') rouletteUI.mount();
   const profileList = view.querySelector('.profile-list');
   if (page === 'mine' && profileList) profileList.scrollTop = profileScroll;
   if (page === 'novel') view.querySelector('.chapter-content').scrollTop = chapterScroll;
@@ -353,9 +372,7 @@ function rolesPage() {
   }
   const topTags = [...tagCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([t]) => t);
   if (roleTagFilter && !topTags.includes(roleTagFilter)) roleTagFilter = '';
-  return `<header class="page-header"><div><h1>角色卡</h1><p class="muted">点击角色卡片查看详情或开启沉浸式对话</p></div><div class="actions">
-    <button data-action="role-import">导入 PNG / JSON</button>
-    <button class="primary" data-action="role-new">＋ 创建角色卡</button></div></header>
+  return `<header class="page-header"><div><h1>角色卡</h1><p class="muted">点击角色卡片查看详情或开启沉浸式对话</p></div></header>
     ${listControls('搜索角色名称、标签或设定')}
     ${topTags.length ? `<div class="tag-filter-bar" role="group" aria-label="标签筛选">
       <button class="tag-pill ${!roleTagFilter ? 'active' : ''}" data-action="role-tag" data-id="">全部</button>
@@ -384,7 +401,7 @@ function roleList() {
           <span>${escape(role.description || '查看角色介绍与开场白')}</span>
         </span>
       </button>`;
-  }).join('')}</div>` : `<div class="empty">${data.roles.length ? '没有符合条件的角色卡' : '创建你的第一张角色卡，填写角色设定和开场白。'}</div>`;
+  }).join('')}</div>` : `<div class="empty">${data.roles.length ? '没有符合条件的角色卡' : '还没有角色卡。<button data-page="plaza">前往应用广场</button>'}</div>`;
 }
 
 function roleSearchTerms(id) {
@@ -401,7 +418,6 @@ function rolePage() {
       <h1>${escape(role.name)}</h1>${role.description ? `<p>${escape(role.description)}</p>` : ''}
       <div class="actions"><button class="primary" data-action="session-new" data-id="${escape(role.id)}">开始对话</button>
       <button data-action="role-edit" data-id="${escape(role.id)}">编辑角色卡</button>
-      <button data-action="role-export-png" data-id="${escape(role.id)}">导出 PNG 卡</button>
       ${listingButtons('roles', role)}
       <button class="danger" data-action="role-delete" data-id="${escape(role.id)}">删除角色卡</button></div>
     </div></section>
@@ -506,27 +522,67 @@ function chatPage() {
     </section>`;
 }
 
+function plazaPage() {
+  const tools = [
+    { action: 'role-new', label: '创建角色卡', icon: 'M14 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v5M8 9h8m-8 4h4m6 1v8m-4-4h8' },
+    { action: 'role-import', label: '导入角色卡', icon: 'M12 3v11m-4-4 4 4 4-4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4' },
+    { action: 'role-export', label: '导出角色卡', icon: 'M12 14V3m-4 4 4-4 4 4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4', disabled: !data.roles.length },
+    { action: 'roulette-open', label: '随机转生', icon: 'M12 6a8 8 0 1 0 8 8 8 8 0 0 0-8-8Zm0 8 7-4m-7 4v8m0-8-7-4m5-8 2 3 2-3' }
+  ];
+  return `<header class="page-header"><h1>应用广场</h1></header>
+    <section class="plaza-tools" aria-label="角色卡工具">${tools.map(tool => `
+      <button type="button" class="plaza-tool" data-action="${tool.action}" ${tool.disabled ? 'disabled title="请先创建或导入角色卡"' : ''}>
+        <span class="plaza-tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="${tool.icon}"/></svg></span>
+        <strong>${tool.label}</strong>
+      </button>`).join('')}
+    </section>`;
+}
+
 function shelfPage() {
   return `<header class="page-header"><div><h1>书架</h1><p class="muted">自动记住阅读进度，支持 AI 润色章节与 TXT / MD / EPUB 导出</p></div></header>
-    ${data.books.length ? `<div class="book-list">${data.books.map(book => {
+    <div class="shelf-content">
+      <div class="actions list-controls">
+        <input type="search" id="shelf-search" aria-label="搜索书名" placeholder="搜索书名" value="${escape(shelfSearchQuery)}">
+      </div>
+      <div id="shelf-results">${shelfResults()}</div>
+    </div>`;
+}
+
+function shelfResults() {
+  const term = shelfSearchQuery.trim().toLowerCase();
+  const sortedBooks = data.books.filter(book => book.name.toLowerCase().includes(term))
+    .sort((a, b) => Number(Boolean(b.favorite)) - Number(Boolean(a.favorite)));
+  if (!sortedBooks.length) {
+    const message = term ? '未找到匹配书名的作品。' : '在对话页选择「导出小说」，作品会出现在这里。';
+    return `<div class="empty" role="status">${message}</div>`;
+  }
+  return `<div class="book-list">${sortedBooks.map(book => {
       const readChap = Math.min(book.chapterCount, (book.lastReadChapter || 0) + 1);
       const pct = book.chapterCount ? Math.round((readChap / book.chapterCount) * 100) : 0;
       return `
       <article class="book-row">
         <div class="book-cover">${roleImage(book.cover, 'portrait-image') || `<span aria-hidden="true">${escape(Array.from(book.name)[0])}</span>`}</div>
-        <div class="book-info"><h2>${escape(book.name)}</h2><p class="muted">共 ${book.chapterCount} 章 · 读至第 ${readChap} 章（${pct}%）</p>
+        <div class="book-info">
+          <div class="book-title-row">
+            <h2>${escape(book.name)}</h2>
+            ${book.builtin ? '<span class="book-badge builtin">内置教程</span>' : ''}
+            ${book.favorite ? '<span class="book-badge fav">★ 收藏</span>' : ''}
+          </div>
+          ${book.summary ? `<p class="muted">${escape(book.summary)}</p>` : ''}
+          <p class="muted">共 ${book.chapterCount} 章 · 读至第 ${readChap} 章（${pct}%）</p>
         <div class="book-progress" aria-hidden="true"><span style="width:${pct}%"></span></div>
         <div class="actions">
           <button class="primary" data-action="novel-open" data-id="${escape(book.id)}">${book.lastReadChapter > 0 ? '继续阅读' : '阅读'}</button>
-          <button data-action="novel-sync" data-id="${escape(book.id)}">${book.sourceId ? '续更' : '关联续更'}</button>
+          <button data-action="listing-flag" data-type="books" data-key="favorite" data-id="${escape(book.id)}" aria-pressed="${Boolean(book.favorite)}">${book.favorite ? '取消收藏' : '收藏'}</button>
+          ${book.builtin || book.rouletteId ? '' : `<button data-action="novel-sync" data-id="${escape(book.id)}">${book.sourceId ? '续更' : '关联续更'}</button>`}
           <button data-action="novel-download" data-id="${escape(book.id)}" data-format="txt">TXT</button>
           <button data-action="novel-download" data-id="${escape(book.id)}" data-format="md">MD</button>
           <button data-action="novel-download" data-id="${escape(book.id)}" data-format="epub">EPUB</button>
-          <button data-action="novel-edit" data-id="${escape(book.id)}">编辑</button>
-          <button class="danger" data-action="novel-delete" data-id="${escape(book.id)}">删除</button>
+          ${book.builtin ? '' : `<button data-action="novel-edit" data-id="${escape(book.id)}">编辑</button>
+          <button class="danger" data-action="novel-delete" data-id="${escape(book.id)}">删除</button>`}
         </div></div>
       </article>`;
-    }).join('')}</div>` : '<div class="empty">在对话页选择「导出小说」，作品会出现在这里。</div>'}`;
+    }).join('')}</div>`;
 }
 
 function novelPage() {
@@ -537,8 +593,8 @@ function novelPage() {
   return `<header class="page-header"><div class="actions"><button data-page="shelf">‹ 书架</button>
     <h1>${escape(readingBook.name)}</h1></div>
     <div class="actions">
-    <button data-action="novel-polish" ${activeProfile() ? '' : 'disabled'}>AI 润色本章</button>
-    <button data-action="novel-chapter-edit">修改章名</button>
+    ${readingBook.builtin ? '' : `<button data-action="novel-polish" ${activeProfile() ? '' : 'disabled'}>AI 润色本章</button>
+    <button data-action="novel-chapter-edit">修改章名</button>`}
     <button data-action="novel-download" data-id="${escape(readingBook.id)}" data-format="txt">TXT</button>
     <button data-action="novel-download" data-id="${escape(readingBook.id)}" data-format="md">MD</button>
     <button data-action="novel-download" data-id="${escape(readingBook.id)}" data-format="epub">EPUB</button></div></header>
@@ -975,7 +1031,6 @@ function roleEditor(role = {}) {
     </fieldset>
     ${roleFiles.map(({ key, label, accept }) => `
       <div class="attachment-field"><label>${label}<input type="file" name="${key}" accept="${accept}"></label>
-      ${key === 'cover' ? presetPickerHtml('cover', avatarPresets, role.cover?.key) : ''}
       ${key === 'background' ? presetPickerHtml('background', backgroundPresets, role.background?.key) : ''}
       ${role[key] ? `<label class="check"><input type="checkbox" name="remove-${key}">移除 ${escape(role[key].name)}</label>` : ''}</div>`).join('')}
     <div class="form-error" role="alert"></div>
@@ -1015,6 +1070,24 @@ function importRoleDialog() {
     <label>选择角色卡文件<input name="file" type="file" accept=".png,.json,image/png,application/json" required></label>
     <div class="form-error" role="alert"></div>
     <footer><button type="button" data-action="dialog-close">取消</button><button class="primary">导入</button></footer>
+  </form>`);
+}
+
+function roleExportOptions(query = '', selectedId = '') {
+  const term = query.trim().toLowerCase();
+  const roles = data.roles.filter(role => role.name.toLowerCase().includes(term));
+  const prompt = roles.length ? '请选择' : term ? '未找到匹配的角色' : '暂无可导出的角色';
+  return `<option value="">${prompt}</option>${roles.map(role =>
+    `<option value="${escape(role.id)}" ${role.id === selectedId ? 'selected' : ''}>${escape(role.name)}</option>`).join('')}`;
+}
+
+function exportRoleDialog() {
+  openDialog(`<form data-form="role-export">
+    <h2>导出角色卡</h2>
+    <label>搜索角色名<input type="search" id="role-export-search" placeholder="输入角色名" autocomplete="off"></label>
+    <label>选择角色<select name="roleId" required>${roleExportOptions()}</select></label>
+    <div class="form-error" role="alert"></div>
+    <footer><button type="button" data-action="dialog-close">取消</button><button class="primary">保存 PNG</button></footer>
   </form>`);
 }
 
@@ -1124,7 +1197,7 @@ function updateRoleBubblePreview(form) {
 async function saveRoleForm(form, values) {
   for (const { key, label, limit } of roleFiles) {
     const file = form.elements[key].files[0];
-    const presetVal = form.elements[`${key}Preset`]?.value || '';
+    const presetVal = key === 'background' ? form.elements.backgroundPreset?.value : '';
     delete values[key];
     delete values[`remove-${key}`];
     delete values[`${key}Preset`];
@@ -1140,8 +1213,7 @@ async function saveRoleForm(form, values) {
     } else if (form.elements[`remove-${key}`]?.checked) {
       values[key] = null;
     } else if (presetVal) {
-      const list = key === 'cover' ? avatarPresets : backgroundPresets;
-      const item = list.find(entry => entry.preset === presetVal);
+      const item = backgroundPresets.find(entry => entry.preset === presetVal);
       if (item) values[key] = { preset: item.preset, name: `内置 · ${item.label}` };
     }
   }
@@ -1227,7 +1299,61 @@ async function mutate(action, ...args) {
   render();
 }
 
+function shouldShowWelcome() {
+  const general = data.general ?? {};
+  if (general.welcomeDismissed) return false;
+  const lastShownAt = Number(general.welcomeLastShownAt || 0);
+  return !lastShownAt || (Date.now() - lastShownAt >= WELCOME_INTERVAL_MS);
+}
+
+function openWelcomeDialog() {
+  openDialog(`<section class="welcome-body" data-welcome-dialog="1" aria-labelledby="welcome-title">
+    <div class="welcome-slogan">
+      <strong id="welcome-title">欢迎来到 MNJS · 模拟角色</strong>
+      <p class="muted">把灵感写成鲜活的角色，在本地工作台开启你的沉浸式故事与长篇创作。</p>
+    </div>
+    <div class="welcome-tip">
+      <strong>新手提示：</strong>完整的《MNJS 使用教程手册》已内置并默认收藏在左侧栏「<strong>书架</strong>」中，涵盖模型配置、角色卡创作、对话记忆、世界书与数据备份指南，随时可打开阅读。
+    </div>
+    <label class="welcome-optout"><input type="checkbox" id="welcome-dismiss-check">以后不再弹出此提示</label>
+    <footer>
+      <button type="button" data-action="welcome-close">我知道了</button>
+      <button type="button" class="primary" data-action="welcome-guide">去书架看教程</button>
+    </footer>
+  </section>`);
+}
+
+async function persistWelcomeState() {
+  const dismissed = Boolean(editor.querySelector('#welcome-dismiss-check')?.checked);
+  const lastShownAt = Date.now();
+  if (data.general) {
+    data.general.welcomeDismissed = dismissed;
+    data.general.welcomeLastShownAt = lastShownAt;
+  }
+  await call('saveWelcomeState', { dismissed, lastShownAt });
+}
+
+function maybeShowWelcome() {
+  if (welcomeChecked || editor.open) return;
+  welcomeChecked = true;
+  if (shouldShowWelcome()) openWelcomeDialog();
+}
+
 const actions = {
+  'sidebar-toggle': () => setSidebarCollapsed(!sidebarCollapsed),
+  'sidebar-close': () => setSidebarCollapsed(true),
+  'welcome-close': async () => {
+    await persistWelcomeState();
+    editor.close();
+  },
+  'welcome-guide': async () => {
+    await persistWelcomeState();
+    editor.close();
+    readingBook = await call('openNovel', BUILTIN_GUIDE_ID);
+    chapterIndex = Math.min(readingBook.lastReadChapter ?? 0, readingBook.chapters.length - 1);
+    novelSearchQuery = '';
+    go('novel');
+  },
   'dialog-close': () => editor.close(),
   'general-edit': generalEditor,
   'context-edit': contextEditor,
@@ -1237,7 +1363,7 @@ const actions = {
     try {
       await call('setListingFlag', button.dataset.type, id, button.dataset.key);
       await refresh();
-      if (button.dataset.type === 'roles') render();
+      if (button.dataset.type === 'roles' || button.dataset.type === 'books') render();
       else if (editor.open && editor.contains(button)) {
         const session = data.sessions.find(item => item.id === id);
         const pressed = Boolean(session[button.dataset.key]);
@@ -1269,7 +1395,7 @@ const actions = {
       editor.close();
       roleId = null;
       go('roles');
-      view.querySelector('[data-action="role-new"]').focus();
+      view.focus();
       flash('角色卡已删除');
     } catch (error) {
       feedback.textContent = `删除失败：${error.message}`;
@@ -1375,11 +1501,11 @@ const actions = {
     updateRoleBubblePreview(form);
   },
   'role-import': importRoleDialog,
-  'role-export-png': async (id, button) => {
-    button.disabled = true;
-    try { if (await call('exportRolePng', id)) flash('PNG 角色卡已导出'); }
-    finally { button.disabled = false; }
+  'roulette-open': async () => {
+    await rouletteUI.load();
+    go('roulette');
   },
+  'role-export': exportRoleDialog,
   'lore-add': () => {
     const container = editor.querySelector('#lorebook-rows');
     if (container) container.insertAdjacentHTML('beforeend', loreRowHtml());
@@ -1536,17 +1662,30 @@ const actions = {
 };
 
 document.addEventListener('click', async event => {
+  if (event.target.closest('.sidebar-backdrop')) {
+    setSidebarCollapsed(true);
+    return;
+  }
   const button = event.target.closest('button');
   if (!button || button.disabled) return;
   if (button.id === 'model-status') settingsTab = 'models';
-  if (button.dataset.page) go(button.dataset.page);
+  if (button.dataset.page) {
+    go(button.dataset.page);
+    if (window.innerWidth <= 640 && button.closest('.sidebar')) setSidebarCollapsed(true);
+  }
   const action = actions[button.dataset.action];
   if (!action) return;
   try { await action(button.dataset.id, button); } catch (error) { flash(error.message); }
 });
 
 editor.addEventListener('cancel', event => {
-  if (editor.querySelector('[data-action="role-remove"]:disabled')) event.preventDefault();
+  if (editor.querySelector('[data-action="role-remove"]:disabled')) {
+    event.preventDefault();
+    return;
+  }
+  if (editor.querySelector('[data-welcome-dialog]')) {
+    persistWelcomeState().catch(() => {});
+  }
 });
 
 editor.addEventListener('close', () => {
@@ -1576,6 +1715,11 @@ function handleEditorThemeEvent(event) {
 editor.addEventListener('change', handleEditorThemeEvent);
 
 editor.addEventListener('input', event => {
+  if (event.target.id === 'role-export-search') {
+    const select = event.target.form.elements.roleId;
+    select.innerHTML = roleExportOptions(event.target.value, select.value);
+    return;
+  }
   handleEditorThemeEvent(event);
   if (['fontSize', 'fontFamily'].includes(event.target.name)) {
     const form = event.target.form;
@@ -1611,10 +1755,16 @@ editor.addEventListener('submit', async event => {
       editor.close();
       go('role');
       flash('角色卡导入成功');
+    } else if (form.dataset.form === 'role-export') {
+      if (await call('exportRolePng', values.roleId)) {
+        if (editor.contains(form)) editor.close();
+        flash('PNG 角色卡已导出');
+      }
     } else if (form.dataset.form === 'backup-import') {
       const file = form.elements.file.files[0];
       if (!file) throw new Error('请选择备份文件');
       const res = await call('importBackup', { name: file.name, bytes: await file.arrayBuffer() }, values.mode);
+      rouletteUI.invalidate();
       await refresh();
       editor.close();
       render();
@@ -1694,6 +1844,11 @@ view.addEventListener('input', event => {
     const chapter = readingBook?.chapters?.[chapterIndex];
     const el = view.querySelector('.chapter-text');
     if (chapter && el) el.innerHTML = renderRichText(chapter.text, novelSearchQuery.trim());
+    return;
+  }
+  if (event.target.id === 'shelf-search') {
+    shelfSearchQuery = event.target.value;
+    view.querySelector('#shelf-results').innerHTML = shelfResults();
     return;
   }
   if (event.target.id === 'list-query' || event.target.id === 'list-favorites') {
@@ -1801,6 +1956,8 @@ desktop.onGeneration(async update => {
 window.backInWorkspace = () => {
   if (editor.open) {
     if (editor.dispatchEvent(new Event('cancel', { cancelable: true }))) editor.close();
+  } else if (window.innerWidth <= 640 && !sidebarCollapsed) {
+    setSidebarCollapsed(true);
   } else if (page === 'chat') {
     const character = data.sessions.find(session => session.id === sessionId)?.character;
     roleId = character?.id ?? null;
@@ -1815,4 +1972,5 @@ window.backInWorkspace = () => {
   return true;
 };
 
-refresh().then(render).catch(error => flash(error.message));
+applySidebarState();
+refresh().then(() => { render(); maybeShowWelcome(); }).catch(error => flash(error.message));

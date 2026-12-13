@@ -15,18 +15,17 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 
 public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String PAGE = "https://" + HOST + "/index.html";
     private static final int PICK_FILE = 1;
-    private static final int SAVE_NOVEL = 2;
+    private static final int SAVE_FILE = 2;
     private WebView web;
     private NativeBridge bridge;
     private ValueCallback<Uri[]> chooser;
-    private String novelText;
+    private byte[] pendingFile;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -73,7 +72,9 @@ public final class MainActivity extends Activity {
                         String mime = switch (path) {
                             case "/index.html" -> "text/html";
                             case "/style.css", "/mobile.css" -> "text/css";
-                            case "/ui.js", "/platform.mjs", "/core/store.mjs", "/core/workspace.mjs", "/core/formats.mjs" -> "text/javascript";
+                            case "/ui.js", "/roulette-ui.js", "/platform.mjs",
+                                 "/core/store.mjs", "/core/workspace.mjs", "/core/formats.mjs",
+                                 "/core/roulette.mjs", "/core/roulette-data.mjs" -> "text/javascript";
                             case "/mnjs-icon.svg" -> "image/svg+xml";
                             default -> null;
                         };
@@ -128,23 +129,23 @@ public final class MainActivity extends Activity {
         return new WebResourceResponse(mime, charset, 200, "OK", Collections.singletonMap("Cache-Control", "no-store"), content);
     }
 
-    void saveNovelText(String filename, String text) {
-        if (novelText != null) return;
-        novelText = text;
+    void saveFile(String filename, String mime, byte[] bytes) {
+        if (pendingFile != null) return;
+        pendingFile = bytes;
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("text/plain")
+            .setType(mime)
             .putExtra(Intent.EXTRA_TITLE, filename);
         try {
-            startActivityForResult(intent, SAVE_NOVEL);
+            startActivityForResult(intent, SAVE_FILE);
         } catch (android.content.ActivityNotFoundException error) {
-            novelText = null;
-            novelSaved(false, "没有可用的文件保存程序");
+            pendingFile = null;
+            fileSaved(false, "没有可用的文件保存程序");
         }
     }
 
-    private void novelSaved(boolean saved, String error) {
-        web.evaluateJavascript("window.dzmmNovelSaved?.(" + saved + "," + Json.stringify(error) + ")", null);
+    private void fileSaved(boolean saved, String error) {
+        web.evaluateJavascript("window.dzmmFileSaved?.(" + saved + "," + Json.stringify(error) + ")", null);
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -154,22 +155,22 @@ public final class MainActivity extends Activity {
             chooser = null;
             callback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
         }
-        if (requestCode == SAVE_NOVEL && novelText != null) {
-            String text = novelText;
-            novelText = null;
+        if (requestCode == SAVE_FILE && pendingFile != null) {
+            byte[] bytes = pendingFile;
+            pendingFile = null;
             Uri destination = data == null ? null : data.getData();
             if (resultCode != RESULT_OK || destination == null) {
-                novelSaved(false, null);
+                fileSaved(false, null);
                 return;
             }
             try (var output = getContentResolver().openOutputStream(destination, "wt")) {
                 if (output == null) throw new IOException();
-                output.write(text.getBytes(StandardCharsets.UTF_8));
+                output.write(bytes);
             } catch (IOException | SecurityException error) {
-                novelSaved(false, "无法保存 TXT 文件");
+                fileSaved(false, "无法保存文件");
                 return;
             }
-            novelSaved(true, null);
+            fileSaved(true, null);
         }
     }
 

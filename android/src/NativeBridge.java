@@ -48,8 +48,16 @@ final class NativeBridge {
     }
 
     @JavascriptInterface public void saveNovelText(String filename, String text) {
+        saveFile(filename, "text/plain", text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @JavascriptInterface public void saveRolePng(String filename, String encoded) {
+        saveFile(filename, "image/png", Base64.decode(encoded, Base64.NO_WRAP));
+    }
+
+    private void saveFile(String filename, String mime, byte[] bytes) {
         context.runOnUiThread(() -> {
-            if (!closed) context.saveNovelText(filename, text);
+            if (!closed) context.saveFile(filename, mime, bytes);
         });
     }
 
@@ -63,12 +71,19 @@ final class NativeBridge {
                 }
                 case "encrypt" -> value(encrypt((String) Json.parse(raw)));
                 case "decrypt" -> value(decrypt((String) Json.parse(raw)));
+                case "readImage" -> {
+                    String key = (String) Json.parse(raw);
+                    if (!key.matches("[a-f0-9]{64}\\.(png|jpg)")) throw new IOException();
+                    byte[] bytes = new AtomicFile(new File(images, key)).readFully();
+                    yield value(Base64.encodeToString(bytes, Base64.NO_WRAP));
+                }
                 default -> throw new IOException("无效请求");
             };
         } catch (Exception error) {
             String message = switch (action) {
                 case "read", "write" -> "无法读取或保存本地工作台数据";
                 case "encrypt", "decrypt" -> "无法访问系统密钥存储";
+                case "readImage" -> "无法读取角色图片";
                 default -> "无法保存角色图片";
             };
             return Json.stringify(Map.of("error", message));

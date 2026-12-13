@@ -1,5 +1,6 @@
 import { createStoreWithStorage, field } from './core/store.mjs';
 import { createWorkspace } from './core/workspace.mjs';
+import { fromBase64, toBase64 } from './core/formats.mjs';
 
 function initializePlatform() {
   const native = window.DZMMNative;
@@ -50,26 +51,32 @@ function initializePlatform() {
     return { result, cancel: () => native.cancel(id) };
   }
 
-  let listener;
-  const workspace = createWorkspace({
-    store, modelRequest, saveImage,
-    saveText: (filename, text) => new Promise((resolve, reject) => {
-      if (window.dzmmNovelSaved) {
-        reject(new Error('已有小说正在保存'));
+  function saveFile(startSave) {
+    return new Promise((resolve, reject) => {
+      if (window.dzmmFileSaved) {
+        reject(new Error('已有文件正在保存'));
         return;
       }
-      window.dzmmNovelSaved = (saved, error) => {
-        delete window.dzmmNovelSaved;
+      window.dzmmFileSaved = (saved, error) => {
+        delete window.dzmmFileSaved;
         if (error) reject(new Error(error));
         else resolve(saved);
       };
       try {
-        native.saveNovelText(filename, text);
+        startSave();
       } catch (error) {
-        delete window.dzmmNovelSaved;
+        delete window.dzmmFileSaved;
         reject(error);
       }
-    }),
+    });
+  }
+
+  let listener;
+  const workspace = createWorkspace({
+    store, modelRequest, saveImage,
+    saveText: (filename, text) => saveFile(() => native.saveNovelText(filename, text)),
+    saveRolePng: (filename, bytes) => saveFile(() => native.saveRolePng(filename, toBase64(bytes))),
+    readImageBytes: key => fromBase64(access('readImage', key)),
     notify: update => listener?.(update)
   });
   const actions = {

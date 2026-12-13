@@ -6,19 +6,26 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' role-image:; media-src 'self' data: blob: role-audio:; connect-src 'none'; object-src 'none'; base-uri 'none'">
   <title>MNJS（模拟角色）</title>
   <link rel="stylesheet" href="style.css">
+  <script src="roulette-ui.js" defer></script>
   <script src="ui.js" defer></script>
 </head>
 <body>
-  <aside class="sidebar">
-    <div class="brand"><img class="brand-mark" src="mnjs-icon.svg" alt=""><div><strong>MNJS</strong><small>模拟角色</small></div></div>
+  <aside class="sidebar" id="sidebar" aria-label="侧边导航">
+    <div class="sidebar-head">
+      <div class="brand"><img class="brand-mark" src="mnjs-icon.svg" alt=""><div><strong>MNJS</strong><small>模拟角色</small></div></div>
+      <button class="sidebar-toggle" id="sidebar-close" type="button" data-action="sidebar-toggle" title="收起侧边栏" aria-label="收起侧边栏">◧</button>
+    </div>
     <nav aria-label="工作台">
       <button class="nav-item" data-page="roles"><span aria-hidden="true">◈</span>角色卡</button>
       <button class="nav-item" data-page="recent"><span aria-hidden="true">◷</span>最近</button>
       <button class="nav-item" data-page="shelf"><span aria-hidden="true">▤</span>书架</button>
+      <button class="nav-item" data-page="plaza"><span aria-hidden="true">❖</span>应用广场</button>
       <button class="nav-item" data-page="mine"><span aria-hidden="true">⚙</span>设置</button>
     </nav>
     <button class="model-status" id="model-status" data-page="mine"></button>
   </aside>
+  <div class="sidebar-backdrop" data-action="sidebar-close" aria-hidden="true"></div>
+  <button class="sidebar-reopen" id="sidebar-open" type="button" data-action="sidebar-toggle" title="展开侧边栏" aria-label="展开侧边栏" aria-expanded="true">☰</button>
   <main id="view" tabindex="-1"></main>
   <dialog id="editor"></dialog>
   <div id="notice" role="status"></div>

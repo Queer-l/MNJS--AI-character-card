@@ -5,6 +5,7 @@
  * 工作区备份迁移、AI 小说润色与多格式导出，并统一注册所有 IPC / 桥接动作。
  */
 import { endpoint, field } from './store.mjs';
+import { registerRoulette } from './roulette.mjs';
 import {
   isPng, toBase64, fromBase64,
   embedRoleInPng, extractCharaFromPng, parseCharacterCard,
@@ -35,7 +36,7 @@ function saveAttachment(file) {
  * @returns {{ register: (handle: Function) => void, flushDrafts: () => void, close: () => void }}
  */
 function createWorkspace({
-  store, modelRequest, saveImage, saveAudio, saveText, saveBinary,
+  store, modelRequest, saveImage, saveAudio, saveText, saveBinary, saveRolePng = saveBinary,
   readImageBytes, writeImageBytes, cleanupUnusedImages, cleanupUnusedAudio, ttsRequest, notify
 }) {
   let running;
@@ -339,7 +340,7 @@ function createWorkspace({
   }
 
   async function exportRolePng(id) {
-    if (!saveBinary) throw new Error('当前平台暂不支持导出 PNG 角色卡');
+    if (!saveRolePng) throw new Error('当前平台暂不支持导出 PNG 角色卡');
     const role = store.getRole(id);
     let coverBytes = null;
     if (role.cover?.key && readImageBytes) {
@@ -347,7 +348,7 @@ function createWorkspace({
     }
     const pngBytes = embedRoleInPng(coverBytes, role);
     const filename = sanitizeFilename(role.name, '角色卡') + '.png';
-    return saveBinary(filename, pngBytes, 'PNG 角色卡', ['png']);
+    return saveRolePng(filename, pngBytes, 'PNG 角色卡', ['png']);
   }
 
   function importRoleCard(file) {
@@ -519,6 +520,7 @@ function createWorkspace({
     handle('endpoint', endpoint);
     handle('saveGeneral', input => store.saveGeneral(input));
     handle('saveAppTheme', theme => store.saveAppTheme(theme));
+    handle('saveWelcomeState', input => store.saveWelcomeState(input));
     handle('saveReaderSettings', input => store.saveReaderSettings(input));
     handle('savePersona', input => store.savePersona(input));
     handle('deletePersona', id => store.deletePersona(id));
@@ -537,6 +539,7 @@ function createWorkspace({
     handle('exportRolePng', exportRolePng);
     handle('importRoleCard', importRoleCard);
     handle('polishNovelChapter', polishNovelChapter);
+    registerRoulette(handle, { store, modelRequest, parseModelJson, savePng: saveRolePng, sanitizeFilename });
     handle('ttsSpeak', async (inputText, voiceOverride) => {
       if (!ttsRequest) throw new Error('当前平台暂不支持 API 语音合成');
       const text = field(inputText, '朗读文本', 4096);
@@ -614,6 +617,7 @@ function createWorkspace({
     });
     handle('renameNovelChapter', (id, index, input) => {
       const book = novelChapter(id, index);
+      if (book.builtin) throw new Error('内置教程手册不可修改');
       const title = field(input, '章节名称', 80);
       const chapters = book.chapters.map((chapter, position) => position === index ? { ...chapter, title } : chapter);
       store.editBook(id, { chapters });
@@ -622,6 +626,7 @@ function createWorkspace({
     handle('downloadNovel', downloadNovel);
     handle('editNovel', (id, input) => {
       const book = store.getBook(id);
+      if (book.builtin) throw new Error('内置教程手册不可修改');
       const name = field(input.name, '小说名称', 80);
       const cover = input.cover ? saveImage(input.cover) : input.cover === null ? book.originalCover : book.cover;
       store.editBook(id, { name, cover });

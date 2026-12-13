@@ -177,10 +177,13 @@ function roleToCardV2(role) {
  * @returns {Uint8Array} 含角色卡元数据的完整 PNG 字节
  */
 function embedRoleInPng(pngBytes, role) {
+  return embedJsonInPng(pngBytes, 'chara', roleToCardV2(role), ['chara', 'ccv3']);
+}
+
+function embedJsonInPng(pngBytes, key, value, replacedKeys = [key]) {
   const source = isPng(pngBytes) ? pngBytes : createDefaultCardPng();
-  const cardJson = JSON.stringify(roleToCardV2(role));
-  const payloadBase64 = toBase64(new TextEncoder().encode(cardJson));
-  const keyword = new TextEncoder().encode('chara');
+  const payloadBase64 = toBase64(new TextEncoder().encode(JSON.stringify(value)));
+  const keyword = new TextEncoder().encode(key);
   const textBytes = new TextEncoder().encode(payloadBase64);
   const textChunk = makePngChunk('tEXt', concatBytes([keyword, new Uint8Array([0]), textBytes]));
 
@@ -192,14 +195,13 @@ function embedRoleInPng(pngBytes, role) {
     const chunkEnd = offset + 12 + length;
     if (chunkEnd > source.length) break;
     const type = String.fromCharCode(source[offset + 4], source[offset + 5], source[offset + 6], source[offset + 7]);
-    // Strip any old "chara" tEXt chunk so we don't duplicate
     let skip = false;
     if (type === 'tEXt') {
       const dataStart = offset + 8;
       const zero = source.indexOf(0, dataStart);
       if (zero > dataStart && zero < offset + 8 + length) {
         const key = new TextDecoder('latin1').decode(source.subarray(dataStart, zero));
-        if (key === 'chara' || key === 'ccv3') skip = true;
+        if (replacedKeys.includes(key)) skip = true;
       }
     }
     if (type === 'IEND' && !inserted) {
@@ -219,6 +221,10 @@ function embedRoleInPng(pngBytes, role) {
  * @returns {object} 解析后的角色卡原始对象
  */
 function extractCharaFromPng(pngBytes) {
+  return extractJsonFromPng(pngBytes, ['chara', 'ccv3'], '该 PNG 图片中未包含角色卡数据（chara）');
+}
+
+function extractJsonFromPng(pngBytes, keys, missingMessage) {
   if (!isPng(pngBytes)) throw new Error('不是有效的 PNG 图片');
   let offset = 8;
   let found = null;
@@ -232,17 +238,17 @@ function extractCharaFromPng(pngBytes) {
       const zero = pngBytes.indexOf(0, dataStart);
       if (zero > dataStart && zero < offset + 8 + length) {
         const key = new TextDecoder('latin1').decode(pngBytes.subarray(dataStart, zero));
-        if (key === 'chara' || key === 'ccv3') {
+        if (keys.includes(key)) {
           const b64 = new TextDecoder('latin1').decode(pngBytes.subarray(zero + 1, offset + 8 + length));
           const jsonText = new TextDecoder('utf-8').decode(fromBase64(b64.trim()));
           found = JSON.parse(jsonText);
-          if (key === 'chara') break;
+          if (key === keys[0]) break;
         }
       }
     }
     offset = chunkEnd;
   }
-  if (!found) throw new Error('该 PNG 图片中未包含角色卡数据（chara）');
+  if (!found) throw new Error(missingMessage);
   return found;
 }
 
@@ -430,6 +436,7 @@ function novelToEpub(book) {
 
 export {
   isPng, toBase64, fromBase64,
+  embedJsonInPng, extractJsonFromPng,
   embedRoleInPng, extractCharaFromPng, parseCharacterCard, roleToCardV2,
   novelToMarkdown, novelToEpub
 };

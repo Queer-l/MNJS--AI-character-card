@@ -3,6 +3,8 @@
  * 管理模型配置、通用设置（含主题/采样/TTS/阅读器）、用户人设、角色卡（含世界书/多开场白/专属主题/音乐）、
  * 会话记录、书架小说，以及工作区备份导入导出与资源引用追踪。
  */
+import { readRouletteBackup, readRouletteLibrary } from './roulette-data.mjs';
+
 const formats = Object.freeze({ chat: '/chat/completions', responses: '/responses', anthropic: '/messages' });
 const bubbleStyles = ['classic', 'rounded', 'outline', 'plain', 'glass', 'soft'];
 const defaultMusicChoices = ['mist', 'piano', 'rain', 'none'];
@@ -17,8 +19,122 @@ const defaultGeneral = {
   fontSize: 'default', fontFamily: 'default', appTheme: 'emerald',
   recentRounds: 4, temperature: null, topP: null, maxTokens: null,
   ttsMode: 'system', ttsUrl: '', ttsModel: 'tts-1', ttsVoice: 'alloy', ttsSecret: '',
-  reader: defaultReader
+  reader: defaultReader,
+  welcomeDismissed: false, welcomeLastShownAt: 0
 };
+const BUILTIN_GUIDE_ID = 'builtin-guide';
+const builtinGuideTemplate = Object.freeze({
+  id: BUILTIN_GUIDE_ID,
+  builtin: true,
+  favorite: true,
+  name: 'MNJS 使用教程手册',
+  author: 'MNJS 官方指南',
+  summary: '配置模型、创作与交换角色卡、管理对话和记忆，以及从对话生成小说、续更和备份。',
+  cover: null,
+  originalCover: null,
+  chapters: [
+    {
+      title: '第一章 · 快速上手与模型配置',
+      text: [
+        '本手册在「书架」中默认收藏，也可以在「搜索书名」中输入「教程」找到它。',
+        '',
+        '1. 添加模型配置',
+        '打开「设置 → 模型配置」，点击「新增配置」。可先打开「配置说明」，再按供应商文档填写以下项目。',
+        '• 配置名称：便于区分的名称（如 DeepSeek、Claude、GPT-4o）。',
+        '• 接口格式：根据供应商接口选择「OpenAI 兼容」「OpenAI Responses」或「Anthropic」。',
+        '• 供应商地址：填入接口根地址，例如 https://api.openai.com/v1。手上已有完整请求地址时，勾选「使用完整接口地址（不加后缀）」，并核对表单里的地址预览。',
+        '• 模型名称：填写供应商文档或控制台提供的模型 ID。API Key 填供应商发放的密钥。',
+        '',
+        '2. 启用与连通性测试',
+        '保存配置后，点击「测试」验证接口连通性，再点击「启用」即可开始对话。未启用模型时处于离线浏览模式，可正常整理角色卡与阅读书架。',
+        '',
+        '3. 左侧栏与主题切换',
+        '可通过左上角按钮展开或收起侧栏。在「设置 → 外观与通用」可以切换应用主题。点「编辑通用设置」可调节界面字号、字体和默认聊天气泡。'
+      ].join('\n')
+    },
+    {
+      title: '第二章 · 应用广场与角色卡',
+      text: [
+        '在「应用广场」可以创建、导入和导出角色卡。在「角色卡」页面可按名称、标签或正文搜索，也可以编辑、收藏和置顶角色。',
+        '',
+        '1. 新建与编辑角色卡',
+        '在「应用广场」点「创建角色卡」，填写名称、简介、核心设定和开场白。还可补充备用开场白、标签和世界书。角色图片从本地上传，聊天背景可选预设或上传图片。',
+        '',
+        '2. AI 抽卡与 AI 补全',
+        '启用模型后，新建时可点「AI 随机抽卡」，自动填写名称、简介、设定和开场白。已有部分内容时，点「AI 补全」填充空白项。程序会自动尝试修复模型回复的 JSON 格式，也可以按提示请求修复。确认内容后可手动修改并保存。',
+        '',
+        '3. 导入和导出',
+        '在「应用广场」点「导入角色卡」可选用兼容的 PNG 或 JSON 文件，例如 SillyTavern Character Card V2。导出时点「导出角色卡」，输入角色名筛选，选中角色后点「保存 PNG」。'
+      ].join('\n')
+    },
+    {
+      title: '第三章 · 对话技巧、混合记忆与世界书',
+      text: [
+        '打开角色卡后可发起新对话，也可在角色详情或「最近」中找回已有对话。「最近」支持按角色、标签或对话正文搜索。',
+        '',
+        '1. 混合记忆机制',
+        '对话会结合长期总结、短期总结和最近几轮原文。打开「对话记忆」可查看总结覆盖了前多少条消息，并编辑前置提示词、短期总结或长期总结。在「设置 → 外观与通用 → 编辑通用设置」可以调整保留的原文轮数和采样参数。',
+        '',
+        '2. 用户人设与世界书（Lorebook）',
+        '在「设置 → 用户人设」中可维护多个身份并切换当前生效的人设；角色卡中配置的世界书条目会在对话命中关键词时自动注入上下文，无需占用常驻提示词长度。',
+        '',
+        '3. 常用操作技巧',
+        '• 长按消息或在电脑上右键点击，可打开「消息操作」。对最近一轮可选择「重新生成」，也可对用户消息选择「编辑并重试」。',
+        '• 同一轮有多个回复时，可通过回复下方的版本按钮查看候选并选用其中一个。',
+        '• 选择「分出新对话」可从消息所在位置开启另一条剧情。对较早的回复重新生成时，也会另开一条对话。'
+      ].join('\n')
+    },
+    {
+      title: '第四章 · 气泡主题、背景音乐与语音朗读',
+      text: [
+        '为了让每次对话更有沉浸感，MNJS 提供了丰富的视觉与听觉定制选项：',
+        '',
+        '1. 角色专属气泡与配色',
+        '除了全局气泡样式外，你还可以为单个角色单独指定气泡风格（经典、圆润、描边、简约、玻璃、柔和）以及助手/用户气泡底色与文字颜色。',
+        '',
+        '2. 背景音乐（BGM）',
+        '可在角色卡中选用「雾港星夜」「暖光钢琴」「雨夜书房」，或上传本地音频。在对话页可以播放、暂停并调节音量。',
+        '',
+        '3. 语音朗读（TTS）',
+        '在「设置 → 外观与通用 → 编辑通用设置」的「语音朗读（TTS）」里，可使用系统语音或配置支持 OpenAI /audio/speech 的接口。点击回复下方的朗读按钮即可收听。'
+      ].join('\n')
+    },
+    {
+      title: '第五章 · 书架阅读、AI 润色与数据备份',
+      text: [
+        '在「书架」输入书名可筛选作品。收藏的作品会优先显示。',
+        '',
+        '1. 对话转小说与同步续更',
+        '在对话页点「导出小说」，可修改默认书名和封面，默认使用角色卡名称和图片。首章收录角色设定与开场白，之后默认每 10 轮一章，一轮包含一条用户消息和一条 AI 回复。保存后作品自动进入书架。',
+        '原对话有新增内容后，在书架点「续更」即可更新作品。没有关联来源的作品可先点「关联续更」选定原对话。',
+        '',
+        '2. 沉浸阅读器与导出',
+        '点「阅读」或「继续阅读」打开作品，阅读器会记住上次读到的章节。可以使用「上一章」「下一章」切换章节，用「章内搜索」查找正文，并调整字号、行距、字体和配色。',
+        '自己的作品可在书架点「编辑」修改书名或封面，在阅读页点「修改章名」或「AI 润色本章」。书架和阅读页均支持导出整本 TXT、Markdown 或 EPUB。',
+        '',
+        '3. 工作区备份与冗余清理',
+        '在「设置 → 数据备份」可以导出工作区 JSON，备份角色卡、对话、书架、人设和通用设置。恢复时可按 ID「合并」，也可用备份「替换」对应的工作区数据。本机模型密钥需单独配置。'
+      ].join('\n')
+    }
+  ]
+});
+
+function ensureBuiltinGuide(books) {
+  const index = books.findIndex(book => book?.id === BUILTIN_GUIDE_ID);
+  const existing = index >= 0 ? books[index] : null;
+  const maxChapter = builtinGuideTemplate.chapters.length - 1;
+  const lastReadChapter = Number.isInteger(existing?.lastReadChapter)
+    ? Math.max(0, Math.min(existing.lastReadChapter, maxChapter))
+    : 0;
+  const guide = {
+    ...structuredClone(builtinGuideTemplate),
+    favorite: existing?.favorite !== undefined ? existing.favorite === true : true,
+    lastReadChapter,
+    updatedAt: existing?.updatedAt ?? 0
+  };
+  if (index >= 0) books[index] = guide;
+  else books.unshift(guide);
+}
 const contextFields = { shortSummary: '短期总结', longSummary: '长期总结', prePrompt: '前置提示词' };
 
 function readTags(input) {
@@ -73,9 +189,11 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   data.roles ??= [];
   data.deletedRoleSources ??= [];
   data.books ??= [];
+  data.roulette = { ...readRouletteLibrary(data.roulette), simulations: data.roulette?.simulations ?? [] };
   data.personas ??= [];
   data.activePersonaId ??= null;
   data.general = { ...defaultGeneral, ...data.general, reader: { ...defaultReader, ...data.general?.reader } };
+  ensureBuiltinGuide(data.books);
 
   function update(change) {
     const next = structuredClone(data);
@@ -93,8 +211,9 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
 
   function snapshot() {
     const { ttsSecret, ...generalPublic } = data.general;
+    const { roulette, ...workspace } = data;
     return {
-      ...data,
+      ...workspace,
       general: { ...generalPublic, hasTtsKey: Boolean(ttsSecret) },
       books: data.books.map(({ chapters, ...book }) => ({ ...book, chapterCount: chapters.length })),
       profiles: data.profiles.map(({ secret, ...profile }) => ({ ...profile, hasApiKey: Boolean(secret) }))
@@ -163,7 +282,9 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       topP: floatInRange(input.topP, 'Top-P', 0, 1),
       maxTokens: intInRange(input.maxTokens, '最大输出 Token', 64, 32768, true),
       ttsMode, ttsUrl, ttsModel, ttsVoice, ttsSecret,
-      reader: data.general.reader
+      reader: data.general.reader,
+      welcomeDismissed: data.general.welcomeDismissed === true,
+      welcomeLastShownAt: Number(data.general.welcomeLastShownAt || 0)
     };
     if (!fontSizes.includes(settings.fontSize) || !fontFamilies.includes(settings.fontFamily)) {
       throw new Error('请选择有效的字号和字体');
@@ -180,6 +301,15 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   function saveAppTheme(theme) {
     if (!appThemes.includes(theme)) throw new Error('请选择有效的应用主题');
     update(next => { next.general.appTheme = theme; });
+  }
+
+  function saveWelcomeState(input = {}) {
+    update(next => {
+      if (typeof input.dismissed === 'boolean') next.general.welcomeDismissed = input.dismissed;
+      if (typeof input.lastShownAt === 'number' && Number.isFinite(input.lastShownAt)) {
+        next.general.welcomeLastShownAt = input.lastShownAt;
+      }
+    });
   }
 
   function saveReaderSettings(input) {
@@ -309,10 +439,11 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   }
 
   function setListingFlag(type, id, key) {
-    if (!['roles', 'sessions'].includes(type) || !['favorite', 'pinned'].includes(key)) {
+    if (!['roles', 'sessions', 'books'].includes(type) || !['favorite', 'pinned'].includes(key)) {
       throw new Error('无效的列表操作');
     }
-    const item = type === 'roles' ? getRole(id) : getSession(id);
+    if (type === 'books' && key !== 'favorite') throw new Error('无效的列表操作');
+    const item = type === 'roles' ? getRole(id) : type === 'sessions' ? getSession(id) : getBook(id);
     update(next => { next[type].find(entry => entry.id === id)[key] = !item[key]; });
   }
 
@@ -370,7 +501,8 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       activePersonaId: data.activePersonaId,
       roles: structuredClone(data.roles),
       sessions: structuredClone(data.sessions),
-      books: structuredClone(data.books)
+      books: structuredClone(data.books),
+      roulette: structuredClone(data.roulette)
     };
   }
 
@@ -386,6 +518,16 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       if (Array.isArray(backup.roles)) next.roles = mergeById(next.roles, backup.roles);
       if (Array.isArray(backup.sessions)) next.sessions = mergeById(next.sessions, backup.sessions);
       if (Array.isArray(backup.books)) next.books = mergeById(next.books, backup.books);
+      if (backup.roulette !== undefined) {
+        const roulette = readRouletteBackup(backup.roulette);
+        next.roulette = {
+          templates: mergeById(next.roulette.templates, roulette.templates),
+          activeTemplateId: mode === 'merge' && !roulette.templates.length
+            ? next.roulette.activeTemplateId : roulette.activeTemplateId,
+          simulations: mergeById(next.roulette.simulations, roulette.simulations)
+        };
+      }
+      ensureBuiltinGuide(next.books);
       if (Array.isArray(backup.personas)) next.personas = mergeById(next.personas, backup.personas);
       if (mode === 'replace' && backup.activePersonaId !== undefined) next.activePersonaId = backup.activePersonaId;
       if (backup.general && typeof backup.general === 'object') {
@@ -454,12 +596,14 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   }
 
   function deleteBook(id) {
-    getBook(id);
+    const book = getBook(id);
+    if (book.builtin) throw new Error('内置教程手册不可删除');
     update(next => { next.books = next.books.filter(book => book.id !== id); });
   }
 
   return {
-    snapshot, update, getProfile, saveProfile, requestProfile, saveGeneral, saveAppTheme, saveReaderSettings, requestTtsConfig,
+    snapshot, update, getProfile, saveProfile, requestProfile, saveGeneral, saveAppTheme, saveWelcomeState, saveReaderSettings, requestTtsConfig,
+    getRoulette: () => data.roulette, newId: randomUUID,
     savePersona, deletePersona, activatePersona,
     saveContext, getRole, saveRole, deleteRole, newSession, getSession, branchSession, editSession,
     getBook, addBook, editBook, deleteBook, setListingFlag, saveSessionDetails,
