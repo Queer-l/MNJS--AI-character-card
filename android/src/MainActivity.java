@@ -72,7 +72,8 @@ public final class MainActivity extends Activity {
                         String mime = switch (path) {
                             case "/index.html" -> "text/html";
                             case "/style.css", "/mobile.css" -> "text/css";
-                            case "/ui.js", "/roulette-ui.js", "/platform.mjs",
+                            case "/ui.js", "/roulette-tree.js", "/roulette-ui.js", "/werewolf-ui.js", "/platform.mjs",
+                                 "/core/werewolf.mjs",
                                  "/core/store.mjs", "/core/workspace.mjs", "/core/formats.mjs",
                                  "/core/roulette.mjs", "/core/roulette-data.mjs" -> "text/javascript";
                             case "/mnjs-icon.svg" -> "image/svg+xml";

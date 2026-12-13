@@ -1,4 +1,4 @@
-function createRouletteUI({ view, call, escape, flash, openDialog, editor, canGenerate, repaint, refresh, hasBook, openShelf }) {
+function createRouletteUI({ view, call, escape, flash, openDialog, editor, canGenerate, repaint, refresh, hasBook, openShelf, pageLayout }) {
   let library;
   let simulation;
   let busy = false;
@@ -6,10 +6,10 @@ function createRouletteUI({ view, call, escape, flash, openDialog, editor, canGe
   let picked = '';
   let recordQuery = '';
   let characterName = '';
-  const colors = ['#4338ca', '#8a2872', '#ad3e2f', '#956014', '#226650', '#186080', '#5544a1', '#86385b'];
+  const stageAt = index => simulation.template.stages[simulation.route[index]];
   const stamp = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
   const confirmed = () => simulation?.rounds.filter(round => round.result).length ?? 0;
-  const stage = () => (simulation ? simulation.template.stages[confirmed()] : library?.template.stages[0]);
+  const stage = () => simulation ? stageAt(confirmed()) : library?.template.stages[0];
   const currentRound = () => simulation?.rounds[confirmed()];
   const control = (action, label, extra = '') => '<button type="button" data-wheel-action="' + action + '" ' + extra + '>' + label + '</button>';
 
@@ -34,9 +34,23 @@ function createRouletteUI({ view, call, escape, flash, openDialog, editor, canGe
       return '<div class="wheel-record-row">' +
         control('open', '<strong>' + escape(item.name) + '</strong><small>' + escape(item.templateName) + ' · ' +
           escape(stamp.format(item.createdAt)) + ' · ' + (item.finished ? '已结束' : '进行中') +
-          ' · ' + item.completed + '/' + item.total + '</small>', 'class="wheel-record"' + id) +
+          ' · ' + (item.total ? item.completed + '/' + item.total : '已确认 ' + item.completed + ' 轮') +
+          '</small>', 'class="wheel-record"' + id) +
         control('delete-record', '删除', 'class="danger" aria-label="删除存档 ' + escape(item.name) + '"' + id) + '</div>';
     }).join('');
+  }
+
+  function wheelFace(label, result) {
+    return `<section class="wheel-panel wheel-stage">
+      <h2>${escape(label)}</h2>
+      <p class="wheel-result" role="status">${escape(result)}</p>
+      <div class="wheel-visual">
+        <canvas width="960" height="960" aria-label="${escape(label)}"></canvas>
+        <span class="wheel-pointer" aria-hidden="true"></span>
+      </div>
+      ${simulation ? control('spin', currentRound()?.attempts.length ? '重抽' : '点击旋转',
+        'class="primary wheel-spin" form="wheel-round"') : ''}
+    </section>`;
   }
 
   function libraryPage() {
@@ -44,37 +58,70 @@ function createRouletteUI({ view, call, escape, flash, openDialog, editor, canGe
     const group = (label, builtin) => '<optgroup label="' + label + '">' + choices.filter(item => item.builtin === builtin)
       .map(item => '<option value="' + escape(item.id) + '"' + (template.id === item.id ? ' selected' : '') +
         '>' + escape(item.name) + '</option>').join('') + '</optgroup>';
-    return '<div class="wheel-layout">' +
-      '<section class="wheel-panel"><div class="wheel-visual"><canvas width="720" height="720" aria-label="轮盘预览"></canvas><span class="wheel-pointer" aria-hidden="true"></span></div>' +
-      '<p class="muted">' + escape(stage().name) + ' · ' + stage().options.length + ' 个选项</p></section>' +
-      '<section class="wheel-panel wheel-stack"><label>选择轮盘<select id="wheel-template">' + group('内置模板', true) +
-      (choices.some(item => !item.builtin) ? group('自创轮盘', false) : '') + '</select><small class="muted">' +
-      template.stages.length + ' 个轮盘</small></label>' +
-      '<div class="actions">' + control('edit', template.builtin ? '复制并编辑' : '编辑轮盘') + control('new-template', '新建自创轮盘') +
-      (template.builtin ? '' : control('delete-template', '删除轮盘', 'class="danger"')) +
-      control('import', '导入 PNG') + control('export', '导出 PNG') + '</div>' +
-      '<form class="wheel-stack" data-wheel-form="start"><label>转生角色名称<input id="wheel-character" name="name" maxlength="80" required placeholder="输入主角名称" value="' +
-      escape(characterName) + '"></label><div><button class="primary" type="submit">开始模拟</button></div></form>' +
-      '<section class="wheel-stack"><h2>模拟存档</h2><input type="search" id="wheel-record-search" aria-label="搜索角色名或轮盘名" placeholder="搜索角色名或轮盘名" value="' +
-      escape(recordQuery) + '"><div class="wheel-stack" id="wheel-record-results">' + recordList() + '</div></section></section></div>';
+    const branching = template.stages.some(item => item.next);
+    return `<div class="wheel-layout">
+      ${wheelFace(template.name, '起始轮盘 · ' + stage().name)}
+      <div class="wheel-stack">
+        <section class="wheel-panel wheel-stack">
+          <label>选择轮盘<select id="wheel-template">${group('内置模板', true)}
+            ${choices.some(item => !item.builtin) ? group('自创轮盘', false) : ''}
+          </select></label>
+          <small class="muted">${branching ? '分支路线 · ' + template.stages.length + ' 个轮盘' : '共 ' + template.stages.length + ' 轮'}</small>
+          <form class="wheel-stack" data-wheel-form="start">
+            <label>转生角色名称<input id="wheel-character" name="name" maxlength="80" required placeholder="输入主角名称" value="${escape(characterName)}"></label>
+            <button class="primary" type="submit">开始模拟</button>
+          </form>
+          <div class="wheel-tools">
+            ${control('edit', template.builtin ? '复制并编辑轮盘树' : '编辑轮盘树')}
+            ${control('new-template', '新建轮盘')}
+            ${control('import', '导入 PNG')}${control('export', '导出 PNG')}
+            ${template.builtin ? '' : control('delete-template', '删除轮盘', 'class="danger"')}
+          </div>
+        </section>
+        <section class="wheel-panel wheel-stack">
+          <div class="section-tools wheel-stack">
+            <h2>模拟存档</h2>
+            <input type="search" id="wheel-record-search" aria-label="搜索角色名或轮盘名" placeholder="搜索角色名或轮盘名" value="${escape(recordQuery)}">
+          </div>
+          <div class="wheel-stack" id="wheel-record-results">${recordList()}</div>
+        </section>
+      </div>
+    </div>`;
+  }
+
+  function nextLabel(current, option) {
+    if (!current.next || !option) return '';
+    const target = current.next[current.options.indexOf(option)];
+    return target === null ? '确认后结束模拟' : '下一轮 · ' + simulation.template.stages[target].name;
   }
 
   function roundPage() {
     const current = stage();
     if (!current) return '';
     const attempts = currentRound()?.attempts ?? [];
-    return '<div class="wheel-layout"><section class="wheel-panel"><div class="wheel-visual"><canvas width="720" height="720" aria-label="当前轮盘"></canvas><span class="wheel-pointer" aria-hidden="true"></span></div>' +
-      '<p class="wheel-result" role="status">' + (attempts.length ? '抽中：' + escape(attempts.at(-1)) : '转动轮盘抽取结果') + '</p></section>' +
-      '<section class="wheel-panel wheel-stack"><div><h2>' + escape(current.name) + '</h2><p class="muted">第 ' +
-      (confirmed() + 1) + ' / ' + simulation.template.stages.length + ' 轮</p></div>' +
-      '<form class="wheel-stack" data-wheel-form="round"><div class="actions">' + control('spin', attempts.length ? '重抽' : '转动轮盘', 'class="primary"') + '</div>' +
-      '<label>自选结果<select name="result" required><option value="">选择结果</option>' +
-      current.options.map(option => '<option value="' + escape(option) + '"' + (option === picked ? ' selected' : '') + '>' + escape(option) + '</option>').join('') +
-      '</select></label><label>情节备注（可选）<textarea name="note" rows="3" maxlength="1500">' + escape(draftNote) + '</textarea></label>' +
-      '<div class="actions"><button class="primary" type="submit">确认结果</button>' +
-      (confirmed() && !attempts.length ? control('finish', '提前结束模拟') : '') + '</div></form>' +
-      (attempts.length ? '<details><summary>本轮抽取记录（' + attempts.length + ' 次）</summary><p class="muted">' +
-       escape(attempts.join(' → ')) + '</p></details>' : '') + '</section></div>';
+    const previous = simulation.rounds[confirmed() - 1];
+    const progress = current.next ? '第 ' + (confirmed() + 1) + ' 轮' :
+      '第 ' + (confirmed() + 1) + ' / ' + simulation.template.stages.length + ' 轮';
+    return `<div class="wheel-layout">
+      ${wheelFace(current.name, picked || '等待旋转')}
+      <section class="wheel-panel wheel-stack">
+        <div class="wheel-heading">
+          <h2>${progress}</h2>
+          ${previous && !attempts.length ? control('finish', '提前结束模拟', 'class="wheel-subtle"') : ''}
+        </div>
+        ${previous ? `<p class="muted">上轮 · ${escape(previous.result)} → ${escape(current.name)}</p>` : ''}
+        <form class="wheel-stack" id="wheel-round" data-wheel-form="round">
+          <label>自选结果<select name="result" required>
+            <option value="">选择结果</option>
+            ${current.options.map(option => `<option value="${escape(option)}" ${option === picked ? 'selected' : ''}>${escape(option)}</option>`).join('')}
+          </select></label>
+          <p class="wheel-next" aria-live="polite">${escape(nextLabel(current, picked))}</p>
+          <label>情节备注（可选）<textarea name="note" rows="3" maxlength="1500">${escape(draftNote)}</textarea></label>
+          <button class="primary" type="submit" ${picked ? '' : 'disabled'}>确认结果</button>
+        </form>
+        ${attempts.length ? `<details><summary>本轮抽取记录（${attempts.length} 次）</summary><p class="muted">${escape(attempts.join(' → '))}</p></details>` : ''}
+      </section>
+    </div>`;
   }
 
   function storyPage() {
@@ -84,7 +131,7 @@ function createRouletteUI({ view, call, escape, flash, openDialog, editor, canGe
     return '<section class="wheel-panel wheel-stack"><div class="wheel-heading"><h2>' + (finished ? '故事线与章节大纲' : '已确认的故事线') +
       '</h2>' + (finished ? control('book', hasBook(simulation.bookId) ? '查看书架' : '新建书') : '') + '</div>' +
       '<ol class="wheel-story">' + rounds.map((round, index) => {
-        const label = simulation.template.stages[index].name;
+        const label = stageAt(index).name;
         return '<li><div class="wheel-heading"><div><h3>' + (index + 1) + '. ' + escape(label) + '</h3><p>' +
           escape(round.result) + '</p></div>' +
           (finished ? control('expand', round.chapter ? '重新扩写' : 'AI 扩写', 'data-index="' + index + '"' +
@@ -97,15 +144,16 @@ function createRouletteUI({ view, call, escape, flash, openDialog, editor, canGe
   }
 
   function render() {
-    return '<header class="page-header wheel-header"><div class="actions">' +
+    const header = '<div class="actions">' +
       (simulation
         ? control('library', '‹ 返回模拟存档') +
           control('delete-record', '删除存档', 'class="danger" data-id="' + escape(simulation.id) + '"')
         : '<button type="button" data-page="plaza">‹ 返回应用广场</button>') +
       '</div><div><h1>随机转生</h1>' + (simulation ? '<p class="muted">' + escape(simulation.name) + ' · ' +
       escape(simulation.template.name) + ' · ' + (simulation.finished ? '已结束' : '已自动保存') + '</p>' : '') +
-      '</div></header><div class="roulette-content">' +
-      (!library ? '<p class="muted">正在加载轮盘…</p>' : simulation ? (simulation.finished ? '' : roundPage()) + storyPage() : libraryPage()) + '</div>';
+      '</div>';
+    const content = !library ? '<p class="muted">正在加载轮盘…</p>' : simulation ? (simulation.finished ? '' : roundPage()) + storyPage() : libraryPage();
+    return pageLayout(header, '<div class="roulette-content">' + content + '</div>', { headerClass: 'wheel-header' });
   }
 
   function draw(canvas, wheel) {
@@ -119,39 +167,28 @@ function createRouletteUI({ view, call, escape, flash, openDialog, editor, canGe
       const center = -Math.PI / 2 + step * index;
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.arc(0, 0, radius - 9, center - step / 2, center + step / 2);
+      ctx.arc(0, 0, radius, center - step / 2, center + step / 2);
       ctx.closePath();
-      ctx.fillStyle = colors[index % colors.length];
+      const hue = (183 + 360 * index / wheel.options.length) % 360;
+      ctx.fillStyle = 'hsl(' + hue + ', 78%, ' + (hue > 38 && hue < 180 ? 36 : 47) + '%)';
       ctx.fill();
-      ctx.strokeStyle = '#ffffff72';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = ctx.fillStyle;
+      ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.save();
-      const upsideDown = Math.cos(center) < -0.01;
       ctx.rotate(center);
-      ctx.translate(radius * 0.72, 0);
-      if (upsideDown) ctx.rotate(Math.PI);
+      ctx.translate(radius * 0.616, 0);
       ctx.fillStyle = '#fff';
-      const fontSize = Math.max(13, Math.min(30, 420 / wheel.options.length));
-      ctx.font = '700 ' + fontSize + 'px sans-serif';
+      ctx.font = '600 ' + Math.min(45, 920 / wheel.options.length) + 'px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       const chars = Array.from(label);
-      ctx.fillText(chars.length > 15 ? chars.slice(0, 14).join('') + '…' : label, 0, 0, radius * 0.46);
+      ctx.fillText(chars.length > 12 ? chars.slice(0, 11).join('') + '…' : label, 0, 0, radius * 0.64);
       ctx.restore();
     });
     ctx.beginPath();
-    ctx.arc(0, 0, radius - 7, 0, 2 * Math.PI);
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = '#f2e5c6';
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(0, 0, radius * 0.115, 0, 2 * Math.PI);
-    ctx.fillStyle = '#f2e5c6';
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(0, 0, radius * 0.071, 0, 2 * Math.PI);
-    ctx.fillStyle = '#25233a';
+    ctx.arc(0, 0, radius * 0.22, 0, 2 * Math.PI);
+    ctx.fillStyle = '#fff';
     ctx.fill();
     ctx.restore();
   }
@@ -164,8 +201,7 @@ function createRouletteUI({ view, call, escape, flash, openDialog, editor, canGe
     const canvas = view.querySelector('.wheel-visual canvas');
     if (!canvas || !stage()) return;
     draw(canvas, stage());
-    const last = currentRound()?.attempts.at(-1);
-    if (last) canvas.style.transform = 'rotate(' + rotation(stage(), last) + 'deg)';
+    if (picked) canvas.style.transform = 'rotate(' + rotation(stage(), picked) + 'deg)';
   }
 
   function dialog(title, body, submitLabel, submit) {
@@ -193,40 +229,10 @@ function createRouletteUI({ view, call, escape, flash, openDialog, editor, canGe
   }
 
   function editTemplate(template) {
-    const form = dialog('编辑轮盘组', '<label>轮盘组名称<input name="name" required maxlength="80" value="' + escape(template.name) +
-      '"></label><div class="wheel-stage-editor"></div><button type="button" data-edit-wheel="add">添加轮盘</button>', '保存轮盘', async () => {
-      await call('saveRouletteTemplate', { name: form.elements.name.value, stages: readStages() }, template.builtin ? null : template.id ?? null);
+    openWheelTree(template, dialog, escape, async draft => {
+      await call('saveRouletteTemplate', draft, template.builtin ? null : template.id ?? null);
       library = await call('loadRoulette');
       repaint();
-    });
-    const container = form.querySelector('.wheel-stage-editor');
-    const readStages = () => Array.from(container.querySelectorAll('fieldset'), row => ({
-      name: row.querySelector('input').value, options: row.querySelector('textarea').value.split(/\r?\n/)
-    }));
-    function renderStages(stages) {
-      container.innerHTML = stages.map((item, index) =>
-        '<fieldset><legend>第 ' + (index + 1) + ' 个轮盘</legend><label>名称<input required maxlength="60" value="' + escape(item.name) +
-        '"></label><label>选项（每行一个）<textarea rows="4" required maxlength="3200">' + escape(item.options.join('\n')) +
-        '</textarea></label><div class="actions"><button type="button" data-edit-wheel="up" data-index="' + index + '"' +
-        (!index ? ' disabled' : '') + '>上移</button><button type="button" data-edit-wheel="down" data-index="' + index + '"' +
-        (index === stages.length - 1 ? ' disabled' : '') + '>下移</button><button type="button" data-edit-wheel="remove" data-index="' + index +
-        '"' + (stages.length === 1 ? ' disabled' : '') + '>移除</button></div></fieldset>').join('');
-      form.querySelector('[data-edit-wheel="add"]').disabled = stages.length >= 40;
-    }
-    renderStages(template.stages);
-    form.addEventListener('click', event => {
-      const button = event.target.closest('[data-edit-wheel]');
-      if (!button || button.disabled) return;
-      const stages = readStages();
-      const index = Number(button.dataset.index);
-      switch (button.dataset.editWheel) {
-        case 'add': stages.push({ name: '', options: [] }); break;
-        case 'remove': stages.splice(index, 1); break;
-        case 'up': [stages[index - 1], stages[index]] = [stages[index], stages[index - 1]]; break;
-        case 'down': [stages[index], stages[index + 1]] = [stages[index + 1], stages[index]]; break;
-      }
-      renderStages(stages);
-      (container.children[Math.max(0, Math.min(index || 0, stages.length - 1))]?.querySelector('input'))?.focus();
     });
   }
 
@@ -234,7 +240,7 @@ function createRouletteUI({ view, call, escape, flash, openDialog, editor, canGe
     const wheel = stage();
     const form = button.form;
     const canvas = view.querySelector('canvas');
-    const previous = currentRound()?.attempts.at(-1);
+    const previous = picked;
     draftNote = form.elements.note.value;
     simulation = await call('playRoulette', simulation.id, confirmed(), 'spin');
     const drawn = currentRound().attempts.at(-1);
@@ -311,7 +317,7 @@ function createRouletteUI({ view, call, escape, flash, openDialog, editor, canGe
       const index = Number(button.dataset.index);
       const round = simulation.rounds[index];
       const form = dialog('确认扩写第 ' + (index + 1) + ' 章',
-        '<p class="wheel-notes">' + escape(simulation.template.stages[index].name + '：' + round.result + (round.note ? '\n' + round.note : '')) +
+        '<p class="wheel-notes">' + escape(stageAt(index).name + '：' + round.result + (round.note ? '\n' + round.note : '')) +
         '</p><label>扩写要求（可选）<textarea name="guidance" rows="4" maxlength="1500"></textarea></label>' +
         (round.chapter ? '<p class="muted">生成成功后会替换此章已有的扩写正文。</p>' : ''), '确认并生成', async form => {
           form.querySelector('[data-action="dialog-close"]').disabled = true;
@@ -345,6 +351,7 @@ function createRouletteUI({ view, call, escape, flash, openDialog, editor, canGe
 
   view.addEventListener('input', event => {
     if (event.target.id === 'wheel-character') characterName = event.target.value;
+    if (event.target.form?.id === 'wheel-round' && event.target.name === 'note') draftNote = event.target.value;
     if (event.target.id !== 'wheel-record-search') return;
     recordQuery = event.target.value;
     view.querySelector('#wheel-record-results').innerHTML = recordList();
@@ -352,6 +359,14 @@ function createRouletteUI({ view, call, escape, flash, openDialog, editor, canGe
 
   view.addEventListener('change', async event => {
     const select = event.target;
+    if (select.form?.id === 'wheel-round' && select.name === 'result') {
+      picked = select.value;
+      view.querySelector('.wheel-next').textContent = nextLabel(stage(), picked);
+      view.querySelector('.wheel-result').textContent = picked || '等待旋转';
+      select.form.querySelector('button[type="submit"]').disabled = !picked;
+      view.querySelector('.wheel-visual canvas').style.transform = 'rotate(' + (picked ? rotation(stage(), picked) : 0) + 'deg)';
+      return;
+    }
     if (select.id !== 'wheel-template') return;
     if (busy) {
       select.value = library.template.id;

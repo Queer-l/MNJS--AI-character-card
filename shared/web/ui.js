@@ -180,8 +180,13 @@ async function refresh() {
   if (version === stateVersion) data = snapshot;
 }
 
-function activeProfile() {
-  return data.profiles.find(profile => profile.id === data.activeId);
+function activeProfile(profileId) {
+  return data.profiles.find(profile => profile.id === (profileId || data.activeId));
+}
+
+function chatProfile(session) {
+  const role = session?.character && data.roles.find(item => item.id === session.character.id);
+  return activeProfile(role?.profileId);
 }
 
 function stopPreviewBgm() {
@@ -262,8 +267,14 @@ function setSidebarCollapsed(collapsed) {
   applySidebarState();
 }
 
+const werewolfUI = createWerewolfUI({
+  view, call, escape, flash, portrait, pageLayout,
+  cards: () => data.roles, profileFor: card => activeProfile(card?.profileId),
+  repaint: resetScroll => { if (page === 'werewolf') render({ resetScroll }); }
+});
+
 const rouletteUI = createRouletteUI({
-  view, call, escape, flash, openDialog, editor, refresh,
+  view, call, escape, flash, openDialog, editor, refresh, pageLayout,
   canGenerate: () => Boolean(activeProfile()),
   hasBook: id => data.books.some(book => book.id === id),
   openShelf: () => go('shelf'),
@@ -276,24 +287,35 @@ function go(next) {
   render();
 }
 
-function render() {
+function pageLayout(header, content, { headerClass = '', tools = '' } = {}) {
+  return `<div class="page-top">
+      <header class="page-header ${headerClass}">${header}</header>
+      ${tools}
+    </div>
+    <div class="page-content">${content}</div>`;
+}
+
+function render({ resetScroll = false } = {}) {
   applyTypography(document.documentElement, data.general);
   document.documentElement.dataset.appTheme = data.general?.appTheme || 'emerald';
   applySidebarState();
+  const pageScroll = !resetScroll && view.dataset.view === page ? view.querySelector('.page-content')?.scrollTop : 0;
   const profileScroll = view.querySelector('.profile-list')?.scrollTop ?? 0;
   const chapterScroll = view.querySelector('.chapter-content')?.scrollTop ?? 0;
   const active = activeProfile();
-  statusButton.innerHTML = `<span class="signal ${active ? 'connected' : ''}"></span><span><strong>${escape(active?.name ?? '离线模式')}</strong><small>${active ? '当前模型配置' : '点击前往设置配置模型'}</small></span><span class="arrow">›</span>`;
+  statusButton.innerHTML = `<span class="signal ${active ? 'connected' : ''}"></span><span><strong>${escape(active?.name ?? '未设全局模型')}</strong><small>${active ? '全局模型配置' : '点击前往设置配置模型'}</small></span><span class="arrow">›</span>`;
+  const navPage = { role: 'roles', shelf: 'plaza', novel: 'plaza', roulette: 'plaza', werewolf: 'plaza' }[page] ?? page;
   for (const button of document.querySelectorAll('.nav-item')) {
-    if (button.dataset.page === page || (page === 'role' && button.dataset.page === 'roles') ||
-        (page === 'novel' && button.dataset.page === 'shelf') ||
-        (page === 'roulette' && button.dataset.page === 'plaza')) button.setAttribute('aria-current', 'page');
+    if (button.dataset.page === navPage) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   }
   view.dataset.view = page;
   view.innerHTML = ({ roles: rolesPage, role: rolePage, recent: recentPage, chat: chatPage,
-    shelf: shelfPage, novel: novelPage, plaza: plazaPage, roulette: rouletteUI.render, mine: minePage })[page]();
+    shelf: shelfPage, novel: novelPage, plaza: plazaPage, roulette: rouletteUI.render,
+    werewolf: werewolfUI.render, mine: minePage })[page]();
+  if (page === 'werewolf') werewolfUI.mount();
   if (page === 'roulette') rouletteUI.mount();
+  if (pageScroll) view.querySelector('.page-content').scrollTop = pageScroll;
   const profileList = view.querySelector('.profile-list');
   if (page === 'mine' && profileList) profileList.scrollTop = profileScroll;
   if (page === 'novel') view.querySelector('.chapter-content').scrollTop = chapterScroll;
@@ -372,13 +394,13 @@ function rolesPage() {
   }
   const topTags = [...tagCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([t]) => t);
   if (roleTagFilter && !topTags.includes(roleTagFilter)) roleTagFilter = '';
-  return `<header class="page-header"><div><h1>角色卡</h1><p class="muted">点击角色卡片查看详情或开启沉浸式对话</p></div></header>
-    ${listControls('搜索角色名称、标签或设定')}
+  const tools = `${listControls('搜索角色名称、标签或设定')}
     ${topTags.length ? `<div class="tag-filter-bar" role="group" aria-label="标签筛选">
       <button class="tag-pill ${!roleTagFilter ? 'active' : ''}" data-action="role-tag" data-id="">全部</button>
       ${topTags.map(t => `<button class="tag-pill ${roleTagFilter === t ? 'active' : ''}" data-action="role-tag" data-id="${escape(t)}">${escape(t)}</button>`).join('')}
-    </div>` : ''}
-    <div id="list-results">${roleList()}</div>`;
+    </div>` : ''}`;
+  return pageLayout(`<div><h1>角色卡</h1><p class="muted">点击角色卡片查看详情或开启沉浸式对话</p></div>`,
+    `<div id="list-results">${roleList()}</div>`, { tools });
 }
 
 function roleList() {
@@ -413,9 +435,10 @@ function rolePage() {
   const role = data.roles.find(item => item.id === roleId);
   if (!role) return rolesPage();
   const sessions = data.sessions.filter(session => session.character?.id === role.id);
-  return `<header class="page-header"><button data-page="roles">‹ 角色卡</button></header>
-    <section class="role-info">${portrait(role)}<div>
-      <h1>${escape(role.name)}</h1>${role.description ? `<p>${escape(role.description)}</p>` : ''}
+  return pageLayout(`<button data-page="roles">‹ 角色卡</button><h1 title="${escape(role.name)}">${escape(role.name)}</h1>`,
+    `<section class="role-info">${portrait(role)}<div>
+      ${role.description ? `<p>${escape(role.description)}</p>` : ''}
+      <p class="muted">AI 配置 · ${role.profileId ? '' : '跟随全局 · '}${escape(activeProfile(role.profileId)?.name ?? '离线')}</p>
       <div class="actions"><button class="primary" data-action="session-new" data-id="${escape(role.id)}">开始对话</button>
       <button data-action="role-edit" data-id="${escape(role.id)}">编辑角色卡</button>
       ${listingButtons('roles', role)}
@@ -435,13 +458,13 @@ function rolePage() {
       <p>角色气泡：${escape(role.chatTheme?.assistantBubble ? bubbleLabels[role.chatTheme.assistantBubble] : '跟随全局')}${role.chatTheme?.assistantColor ? ` · ${escape(role.chatTheme.assistantColor)}` : ''} ｜ 用户气泡：${escape(role.chatTheme?.userBubble ? bubbleLabels[role.chatTheme.userBubble] : '跟随全局')}${role.chatTheme?.userColor ? ` · ${escape(role.chatTheme.userColor)}` : ''}</p>
       <p>背景音乐：${escape(role.music?.name ? `自定义 · ${role.music.name}` : (defaultMusicLabels[role.defaultMusic ?? 'mist'] || defaultMusicLabels.mist))}</p>
     </details>
-    <h2 class="task-heading">角色对话</h2>${listControls('搜索该角色的对话')}
-    <div id="list-results">${sessionList(sessions)}</div>`;
+    <div class="section-tools"><h2 class="task-heading">角色对话</h2>${listControls('搜索该角色的对话')}</div>
+    <div id="list-results">${sessionList(sessions)}</div>`, { headerClass: 'role-header' });
 }
 
 function recentPage() {
-  return `<header class="page-header"><h1>最近</h1><button data-action="session-new">＋ 普通对话</button></header>
-    ${listControls('搜索角色、标签或对话正文')}<div id="list-results">${sessionList(data.sessions)}</div>`;
+  return pageLayout(`<h1>最近</h1><button data-action="session-new">＋ 普通对话</button>`,
+    `<div id="list-results">${sessionList(data.sessions)}</div>`, { tools: listControls('搜索角色、标签或对话正文') });
 }
 
 function listingButtons(type, item) {
@@ -456,7 +479,7 @@ function bubbleStyle(value) {
 function chatPage() {
   const session = data.sessions.find(item => item.id === sessionId);
   if (!session) return '';
-  const active = activeProfile();
+  const active = chatProfile(session);
   const character = session.character;
   const liveRole = character?.id ? data.roles.find(item => item.id === character.id) : null;
   const chatBg = liveRole ? liveRole.background : character?.background;
@@ -478,7 +501,7 @@ function chatPage() {
       <div class="chat-main">
         <header class="conversation-header"><div class="actions">
         ${character && data.roles.some(role => role.id === character.id) ? `<button data-action="role-open" data-id="${escape(character.id)}">‹ 角色</button>` : '<button data-page="recent">‹ 最近</button>'}
-        ${portrait(character)}<div><h1>${escape(session.title || character?.name || '模型聊天')}</h1><p>${escape([active?.model ?? '离线模式', session.persona?.name && `人设：${session.persona.name}`].filter(Boolean).join(' · '))}</p></div></div>
+        ${portrait(character)}<div><h1>${escape(session.title || character?.name || '模型聊天')}</h1><p>${escape([liveRole?.profileId && active?.name, active?.model ?? '离线模式', session.persona?.name && `人设：${session.persona.name}`].filter(Boolean).join(' · '))}</p></div></div>
         <div class="actions">
         ${bgm ? `<div class="bgm-bar"><button class="bgm-pill" data-action="bgm-toggle" aria-pressed="${bgmState.playing}"><span class="eq-bars ${bgmState.playing ? 'playing' : ''}" aria-hidden="true"><i></i><i></i><i></i></span>${escape(bgm.label.slice(0, 12))}</button><input type="range" id="bgm-volume" min="0" max="100" value="${Math.round(bgmVolume * 100)}" aria-label="音乐音量" title="音乐音量"></div>` : ''}
         <button data-action="drawer-toggle" aria-pressed="${chatDrawerOpen}">${chatDrawerOpen ? '收起记忆栏' : '记忆栏'}</button>
@@ -527,25 +550,26 @@ function plazaPage() {
     { action: 'role-new', label: '创建角色卡', icon: 'M14 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v5M8 9h8m-8 4h4m6 1v8m-4-4h8' },
     { action: 'role-import', label: '导入角色卡', icon: 'M12 3v11m-4-4 4 4 4-4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4' },
     { action: 'role-export', label: '导出角色卡', icon: 'M12 14V3m-4 4 4-4 4 4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4', disabled: !data.roles.length },
+    { page: 'shelf', label: '书架', icon: 'M3 4h4v16H3zM7 6h4v14H7zM13 5l4-1 4 15-4 1zM3 8h4m0 8h4' },
+    { action: 'werewolf-open', label: '狼人杀', icon: 'M3 3l6 4h6l6-4-2 10-7 8-7-8zM7 11l2 1m8-1-2 1m-4 4h2l-1 1z' },
     { action: 'roulette-open', label: '随机转生', icon: 'M12 6a8 8 0 1 0 8 8 8 8 0 0 0-8-8Zm0 8 7-4m-7 4v8m0-8-7-4m5-8 2 3 2-3' }
   ];
-  return `<header class="page-header"><h1>应用广场</h1></header>
-    <section class="plaza-tools" aria-label="角色卡工具">${tools.map(tool => `
-      <button type="button" class="plaza-tool" data-action="${tool.action}" ${tool.disabled ? 'disabled title="请先创建或导入角色卡"' : ''}>
+  return pageLayout('<h1>应用广场</h1>',
+    `<section class="plaza-tools" aria-label="应用与工具">${tools.map(tool => `
+      <button type="button" class="plaza-tool" ${tool.page ? `data-page="${tool.page}"` : `data-action="${tool.action}"`} ${tool.disabled ? 'disabled title="请先创建或导入角色卡"' : ''}>
         <span class="plaza-tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="${tool.icon}"/></svg></span>
         <strong>${tool.label}</strong>
       </button>`).join('')}
-    </section>`;
+    </section>`);
 }
 
 function shelfPage() {
-  return `<header class="page-header"><div><h1>书架</h1><p class="muted">自动记住阅读进度，支持 AI 润色章节与 TXT / MD / EPUB 导出</p></div></header>
-    <div class="shelf-content">
-      <div class="actions list-controls">
-        <input type="search" id="shelf-search" aria-label="搜索书名" placeholder="搜索书名" value="${escape(shelfSearchQuery)}">
-      </div>
-      <div id="shelf-results">${shelfResults()}</div>
+  const tools = `<div class="shelf-content actions list-controls">
+      <input type="search" id="shelf-search" aria-label="搜索书名" placeholder="搜索书名" value="${escape(shelfSearchQuery)}">
     </div>`;
+  return pageLayout(`<div><h1>书架</h1><p class="muted">自动记住阅读进度，支持 AI 润色章节与 TXT / MD / EPUB 导出</p></div>
+    <button type="button" data-page="plaza">‹ 返回应用广场</button>`,
+    `<div class="shelf-content" id="shelf-results">${shelfResults()}</div>`, { tools });
 }
 
 function shelfResults() {
@@ -660,14 +684,15 @@ function minePage() {
           <div class="actions"><button data-action="profile-help">配置说明</button>
           <button class="primary" data-action="profile-new" ${generation ? 'disabled' : ''}>＋ 新增配置</button></div>
         </div>
-        <div class="active-bar"><span class="signal ${active ? 'connected' : ''}"></span><span>${active ? escape(active.name) + ' · 已启用' : '离线模式'}</span>
-        ${active ? `<button data-action="offline" ${generation ? 'disabled' : ''}>切换离线</button>` : ''}</div>
+        <div class="active-bar"><span class="signal ${active ? 'connected' : ''}"></span><span>${active ? '全局配置 · ' + escape(active.name) : '未设全局模型'}</span>
+        ${active ? `<button data-action="offline" ${generation ? 'disabled' : ''}>停用全局配置</button>` : ''}</div>
+        <p class="muted">单独指定 AI 配置的角色卡不受全局切换影响。</p>
         ${generation ? '<p class="muted">生成期间可以测试连接，配置修改将在生成结束后恢复。</p>' : ''}
         <div class="profile-list">${data.profiles.map(profile => {
           const enabled = profile.id === data.activeId;
           const test = tests.get(profile.id);
           const disabled = generation ? 'disabled' : '';
-          return `<article class="profile"><div class="profile-title"><h3>${escape(profile.name)}</h3><span class="tag ${enabled ? 'enabled' : ''}">${enabled ? '已启用' : '未启用'}</span></div>
+          return `<article class="profile"><div class="profile-title"><h3>${escape(profile.name)}</h3><span class="tag ${enabled ? 'enabled' : ''}">${enabled ? '全局配置' : '已保存'}</span></div>
             <div class="profile-details">${escape(formats[profile.format])} · ${escape(profile.model)} · 密钥${profile.hasApiKey ? '已配置' : '未配置'}</div>
             <div class="profile-url">${escape(profile.url)}</div>
             <div class="profile-actions"><button data-action="profile-enable" data-id="${profile.id}" ${enabled || generation ? 'disabled' : ''}>启用</button>
@@ -718,10 +743,9 @@ function minePage() {
     </section>`;
   }
 
-  return `<header class="page-header"><div><h1>设置</h1><p class="muted">外观主题、模型服务、用户人设与数据维护</p></div></header>
-    <nav class="settings-tabs" role="tablist" aria-label="设置分类">${settingsTabs.map(t => `
-      <button role="tab" aria-selected="${settingsTab === t.id}" class="settings-tab ${settingsTab === t.id ? 'active' : ''}" data-action="settings-tab" data-id="${t.id}">${t.label}</button>`).join('')}</nav>
-    ${body}`;
+  const tools = `<nav class="settings-tabs" role="tablist" aria-label="设置分类">${settingsTabs.map(t => `
+      <button role="tab" aria-selected="${settingsTab === t.id}" class="settings-tab ${settingsTab === t.id ? 'active' : ''}" data-action="settings-tab" data-id="${t.id}">${t.label}</button>`).join('')}</nav>`;
+  return pageLayout(`<div><h1>设置</h1><p class="muted">外观主题、模型服务、用户人设与数据维护</p></div>`, body, { tools });
 }
 
 function openDialog(content) {
@@ -737,11 +761,12 @@ function messageMenu(index) {
   const replyIndex = message?.role === 'user' ? index + 1 : index;
   const canRegenerate = session.messages[replyIndex]?.role === 'assistant' && session.messages[replyIndex - 1]?.role === 'user';
   const earlier = replyIndex < session.messages.length - 1;
+  const active = chatProfile(session);
   openDialog(`<div><h2>消息操作</h2><div class="actions">
-    ${canRegenerate ? `<button data-action="message-regenerate" data-id="${replyIndex}" ${generation || !activeProfile() ? 'disabled' : ''}>${earlier ? '分出新对话并重新生成' : '重新生成'}</button>` : ''}
-    ${canRegenerate && message?.role === 'user' ? `<button data-action="message-edit" data-id="${index}" ${generation || !activeProfile() ? 'disabled' : ''}>编辑并重试</button>` : ''}
+    ${canRegenerate ? `<button data-action="message-regenerate" data-id="${replyIndex}" ${generation || !active ? 'disabled' : ''}>${earlier ? '分出新对话并重新生成' : '重新生成'}</button>` : ''}
+    ${canRegenerate && message?.role === 'user' ? `<button data-action="message-edit" data-id="${index}" ${generation || !active ? 'disabled' : ''}>编辑并重试</button>` : ''}
     <button data-action="message-branch" data-id="${index}">分出新对话</button></div>
-    ${canRegenerate && !activeProfile() ? '<p class="muted">启用模型后可重新生成回复。</p>' : ''}
+    ${canRegenerate && !active ? '<p class="muted">启用模型后可重新生成回复。</p>' : ''}
     ${message?.role === 'user' ? '<p class="muted">这条消息将作为新对话的草稿。</p>' : ''}
     <footer><button data-action="dialog-close">取消</button></footer></div>`);
 }
@@ -976,7 +1001,7 @@ function loreRowHtml(entry = {}) {
 }
 
 function roleEditor(role = {}) {
-  const disabled = activeProfile() ? '' : 'disabled';
+  const disabled = activeProfile(role.profileId) ? '' : 'disabled';
   const altGreetings = (role.alternateGreetings ?? []).join('\n---\n');
   const lorebook = role.lorebook ?? [];
   const theme = role.chatTheme ?? {};
@@ -987,8 +1012,13 @@ function roleEditor(role = {}) {
     <div class="actions">${role.id ? '' : `<button type="button" data-action="role-draw" ${disabled}>AI 随机抽卡</button>`}
     <button type="button" data-action="role-complete" ${disabled}>AI 补全</button>
     <button type="button" data-action="role-repair" hidden>请求格式修复</button></div></div>
-    <p class="muted role-draw-status" role="status">${disabled ? '启用模型配置后可使用 AI 生成。' : ''}</p>
+    <p class="muted role-draw-status" role="status">${disabled ? '请选择已保存的配置或启用全局模型。' : ''}</p>
     <label>角色名称<input name="name" value="${escape(role.name)}" maxlength="60" required></label>
+    <label>AI 配置<select name="profileId" aria-describedby="role-profile-help">
+      <option value="">跟随全局 · ${escape(activeProfile()?.name ?? '离线')}</option>
+      ${data.profiles.map(profile => `<option value="${escape(profile.id)}" ${profile.id === role.profileId ? 'selected' : ''}>${escape(profile.name)} · ${escape(profile.model)}</option>`).join('')}
+    </select></label>
+    <small id="role-profile-help">${data.profiles.length ? '用于抽卡、补全、该角色的新旧对话及狼人杀。' : '还没有已保存的配置。'}请在「设置 → 模型配置」中新增配置。</small>
     <label>角色简介<textarea name="description" rows="2" maxlength="500">${escape(role.description)}</textarea></label>
     <label>角色设定<textarea name="prompt" rows="5" maxlength="24000" required>${escape(role.prompt)}</textarea></label>
     <label>开场白<textarea name="greeting" rows="2" maxlength="4000">${escape(role.greeting)}</textarea></label>
@@ -1111,6 +1141,7 @@ async function generateRoleForm(button, action) {
   const save = form.querySelector('button.primary');
   const buttons = form.querySelectorAll('.role-editor-heading button');
   const repairButton = form.querySelector('[data-action="role-repair"]');
+  const profile = form.elements.profileId;
   const fields = ['name', 'description', 'prompt', 'greeting'].map(name => form.elements[name]);
   const repair = action === 'repairRole';
   const previous = invalidRoleReplies.get(form);
@@ -1130,13 +1161,14 @@ async function generateRoleForm(button, action) {
     repairButton.hidden = true;
   }
   for (const control of buttons) control.disabled = true;
+  profile.disabled = true;
   save.disabled = true;
   for (const field of fields) field.readOnly = true;
   status.textContent = repair ? '正在修复角色卡 JSON…' : completing ? '正在补全角色卡…' : '正在生成角色卡…';
   try {
     const result = repair
-      ? { card: await call('repairRole', previous.originalOutput, draft) }
-      : await call(action, draft);
+      ? { card: await call('repairRole', previous.originalOutput, draft, profile.value || undefined) }
+      : await call(action, draft, profile.value || undefined);
     if (!editor.open || !editor.contains(form)) return;
     if (!result.card) {
       invalidRoleReplies.set(form, { originalOutput: result.originalOutput, completing });
@@ -1154,6 +1186,7 @@ async function generateRoleForm(button, action) {
     status.textContent = `${repair ? '格式修复失败' : completing ? '补全失败' : '抽卡失败'}：${error.message}`;
   } finally {
     for (const field of fields) field.readOnly = false;
+    profile.disabled = false;
     for (const control of buttons) control.disabled = false;
     save.disabled = false;
   }
@@ -1313,7 +1346,7 @@ function openWelcomeDialog() {
       <p class="muted">把灵感写成鲜活的角色，在本地工作台开启你的沉浸式故事与长篇创作。</p>
     </div>
     <div class="welcome-tip">
-      <strong>新手提示：</strong>完整的《MNJS 使用教程手册》已内置并默认收藏在左侧栏「<strong>书架</strong>」中，涵盖模型配置、角色卡创作、对话记忆、世界书与数据备份指南，随时可打开阅读。
+      <strong>新手提示：</strong>打开「<strong>应用广场 → 书架</strong>」即可阅读默认收藏的《MNJS 使用教程手册》，了解模型配置、角色卡创作、对话记忆、世界书与数据备份。
     </div>
     <label class="welcome-optout"><input type="checkbox" id="welcome-dismiss-check">以后不再弹出此提示</label>
     <footer>
@@ -1421,7 +1454,7 @@ const actions = {
   },
   'settings-tab': id => {
     settingsTab = id;
-    render();
+    render({ resetScroll: true });
   },
   'app-theme': async id => {
     await mutate('saveAppTheme', id);
@@ -1430,7 +1463,7 @@ const actions = {
   },
   'role-tag': tag => {
     roleTagFilter = tag || '';
-    render();
+    render({ resetScroll: true });
   },
   'drawer-toggle': () => {
     chatDrawerOpen = !chatDrawerOpen;
@@ -1501,6 +1534,10 @@ const actions = {
     updateRoleBubblePreview(form);
   },
   'role-import': importRoleDialog,
+  'werewolf-open': async () => {
+    await werewolfUI.load();
+    go('werewolf');
+  },
   'roulette-open': async () => {
     await rouletteUI.load();
     go('roulette');
@@ -1591,7 +1628,6 @@ const actions = {
     readingBook = book;
     chapterIndex = Number.isInteger(book.lastReadChapter) && book.chapters[book.lastReadChapter] ? book.lastReadChapter : 0;
     go('novel');
-    view.scrollTop = 0;
   },
   'novel-chapter': selectChapter,
   'novel-chapter-edit': () => {
@@ -1644,7 +1680,11 @@ const actions = {
   'profile-edit': id => profileEditor(data.profiles.find(profile => profile.id === id)),
   'profile-enable': id => mutate('activateProfile', id),
   offline: () => mutate('activateProfile', null),
-  'profile-delete': id => confirmDelete(id === data.activeId ? '删除当前配置后将进入离线模式。' : '删除这项模型配置？', 'profile-remove', id),
+  'profile-delete': id => {
+    const count = data.roles.filter(role => role.profileId === id).length;
+    const message = id === data.activeId ? '删除当前全局配置后，跟随全局的角色将离线。' : '删除这项模型配置？';
+    confirmDelete(message + (count ? `绑定此配置的 ${count} 张角色卡将改为跟随全局。` : ''), 'profile-remove', id);
+  },
   'profile-remove': async id => { await mutate('deleteProfile', id); tests.delete(id); },
   'profile-test': async id => {
     const test = { busy: true };
@@ -1694,6 +1734,14 @@ editor.addEventListener('close', () => {
 });
 
 function handleEditorThemeEvent(event) {
+  if (event.target.name === 'profileId') {
+    const form = event.target.form;
+    const available = activeProfile(event.target.value);
+    invalidRoleReplies.delete(form);
+    form.querySelector('[data-action="role-repair"]').hidden = true;
+    for (const button of form.querySelectorAll('.role-editor-heading button')) button.disabled = !available;
+    form.querySelector('.role-draw-status').textContent = available ? '' : '请选择已保存的配置或启用全局模型。';
+  }
   if (['cover', 'background'].includes(event.target.name) && event.target.files?.length) {
     const kind = event.target.name;
     const form = event.target.form;
@@ -1849,6 +1897,7 @@ view.addEventListener('input', event => {
   if (event.target.id === 'shelf-search') {
     shelfSearchQuery = event.target.value;
     view.querySelector('#shelf-results').innerHTML = shelfResults();
+    view.querySelector('.page-content').scrollTop = 0;
     return;
   }
   if (event.target.id === 'list-query' || event.target.id === 'list-favorites') {
@@ -1857,6 +1906,7 @@ view.addEventListener('input', event => {
     filter.favorites = view.querySelector('#list-favorites').checked;
     const sessions = page === 'role' ? data.sessions.filter(session => session.character?.id === roleId) : data.sessions;
     view.querySelector('#list-results').innerHTML = page === 'roles' ? roleList() : sessionList(sessions);
+    if (page !== 'role') view.querySelector('.page-content').scrollTop = 0;
     return;
   }
   if (event.target.name !== 'message') return;
@@ -1907,7 +1957,8 @@ view.addEventListener('keydown', event => {
     messageMenu(Number(event.target.dataset.messageIndex));
     return;
   }
-  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.target.name !== 'message' || !activeProfile() || generation) return;
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.target.name !== 'message' || generation) return;
+  if (!chatProfile(data.sessions.find(item => item.id === sessionId))) return;
   event.preventDefault();
   event.target.form.requestSubmit();
 });
@@ -1964,6 +2015,8 @@ window.backInWorkspace = () => {
     go(data.roles.some(role => role.id === roleId) ? 'role' : 'recent');
   } else if (page === 'novel') {
     go('shelf');
+  } else if (page === 'shelf' || page === 'werewolf') {
+    go('plaza');
   } else if (page !== 'roles') {
     go('roles');
   } else {

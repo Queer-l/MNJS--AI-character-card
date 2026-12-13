@@ -49,7 +49,7 @@ final class ModelProtocol {
         }
         if (test && format.equals("responses")) body.put("max_output_tokens", 64);
         if (test && format.equals("chat")) body.put("max_completion_tokens", 64);
-        if (compatibilityLevel == 0) {
+        if (compatibilityLevel == 0 && !"none".equals(text(config, "schemaType"))) {
             var properties = new LinkedHashMap<String, Object>();
             if (test) properties.put("ok", Map.of("type", "boolean"));
             else for (String name : List.of("shortSummary", "longSummary", "reply")) {

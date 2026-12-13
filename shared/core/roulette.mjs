@@ -1,19 +1,23 @@
 import { field } from './store.mjs';
-import { roulettePresets, readTemplate } from './roulette-data.mjs';
+import { roulettePresets, readTemplate, stageRoute } from './roulette-data.mjs';
 import { embedJsonInPng, extractJsonFromPng, isPng } from './formats.mjs';
 
 const pngKey = 'mnjs-roulette';
 const maxPngSize = 8 * 1024 * 1024;
 
+function withRoute(simulation) {
+  return { ...simulation, route: stageRoute(simulation.template, simulation.rounds) };
+}
+
 function outline(simulation, index) {
-  const stage = simulation.template.stages[index];
+  const stage = simulation.template.stages[simulation.route[index]];
   const round = simulation.rounds[index];
   return [`${simulation.name} · ${stage.name}：${round.result}`, round.note].filter(Boolean).join('\n\n');
 }
 
 function chaptersFor(simulation) {
   return simulation.rounds.map((round, index) => round.chapter ?? {
-    title: `第 ${index + 1} 章 · ${simulation.template.stages[index].name}`, text: outline(simulation, index)
+    title: `第 ${index + 1} 章 · ${simulation.template.stages[simulation.route[index]].name}`, text: outline(simulation, index)
   });
 }
 
@@ -22,7 +26,7 @@ export function registerRoulette(handle, { store, modelRequest, parseModelJson, 
   const getSimulation = id => {
     const simulation = store.getRoulette().simulations.find(entry => entry.id === id);
     if (!simulation) throw new Error('模拟存档不存在');
-    return simulation;
+    return withRoute(simulation);
   };
   const read = () => {
     const { templates, activeTemplateId, simulations } = store.getRoulette();
@@ -32,7 +36,8 @@ export function registerRoulette(handle, { store, modelRequest, parseModelJson, 
       choices: choices.map(({ id, name, builtin }) => ({ id, name, builtin: Boolean(builtin) })),
       simulations: simulations.map(({ id, name, createdAt, finished, rounds, template }) => ({
         id, name, createdAt, finished, templateName: template.name,
-        completed: rounds.filter(round => round.result).length, total: template.stages.length
+        completed: rounds.filter(round => round.result).length,
+        total: template.stages.some(stage => stage.next) ? null : template.stages.length
       }))
     };
   };
@@ -40,7 +45,7 @@ export function registerRoulette(handle, { store, modelRequest, parseModelJson, 
     const simulation = next.roulette.simulations.find(entry => entry.id === id);
     if (!simulation) throw new Error('模拟存档不存在');
     change(simulation, next.books);
-    return simulation;
+    return withRoute(simulation);
   });
   const saveTemplate = (input, id) => {
     const template = readTemplate(input);
@@ -109,7 +114,7 @@ export function registerRoulette(handle, { store, modelRequest, parseModelJson, 
     const simulation = { id: store.newId(), name, template: { name: templateName, stages }, createdAt: Date.now(),
       rounds: [], finished: false, bookId: null };
     store.update(next => { next.roulette.simulations.unshift(simulation); });
-    return simulation;
+    return withRoute(simulation);
   });
   handle('playRoulette', (id, index, action, input = {}) => edit(id, simulation => {
     const { rounds, template } = simulation;
@@ -120,7 +125,8 @@ export function registerRoulette(handle, { store, modelRequest, parseModelJson, 
       simulation.finished = true;
       return;
     }
-    const stage = template.stages[position];
+    const route = stageRoute(template, rounds);
+    const stage = template.stages[route[position]];
     if (!stage) throw new Error('所有轮盘均已完成');
     const round = rounds[position] ?? { attempts: [], result: null, note: '', chapter: null };
     if (action === 'spin') {
@@ -130,11 +136,11 @@ export function registerRoulette(handle, { store, modelRequest, parseModelJson, 
       if (!stage.options.includes(input.result)) throw new Error('请选择轮盘中的一个结果');
       round.result = input.result;
       round.note = field(input.note ?? '', '情节备注', 1500, false);
-      simulation.finished = position + 1 === template.stages.length;
     } else {
       throw new Error('无效的轮盘操作');
     }
     rounds[position] = round;
+    simulation.finished = round.result !== null && stageRoute(template, rounds).length === rounds.length;
   }));
 
   handle('publishRouletteBook', (id, input) => {
@@ -144,7 +150,7 @@ export function registerRoulette(handle, { store, modelRequest, parseModelJson, 
       if (books.some(book => book.id === entry.bookId)) return;
       entry.bookId = store.newId();
       books.unshift({ id: entry.bookId, rouletteId: id, name, cover: null, originalCover: null,
-        summary: `${entry.name} · ${entry.template.name}转生记录`, chapters: chaptersFor(entry), lastReadChapter: 0 });
+        summary: `${entry.name} · ${entry.template.name}转生记录`, chapters: chaptersFor(withRoute(entry)), lastReadChapter: 0 });
     });
     return simulation;
   });
@@ -159,7 +165,7 @@ export function registerRoulette(handle, { store, modelRequest, parseModelJson, 
     expanding.add(id);
     try {
       const story = simulation.rounds.map((round, position) => ({
-        chapter: position + 1, stage: simulation.template.stages[position].name, result: round.result, note: round.note
+        chapter: position + 1, stage: simulation.template.stages[simulation.route[position]].name, result: round.result, note: round.note
       }));
       const previous = simulation.rounds.slice(0, index).filter(round => round.chapter).at(-1)?.chapter;
       const { result } = modelRequest({

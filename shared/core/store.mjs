@@ -29,14 +29,14 @@ const builtinGuideTemplate = Object.freeze({
   favorite: true,
   name: 'MNJS 使用教程手册',
   author: 'MNJS 官方指南',
-  summary: '配置模型、创作与交换角色卡、管理对话和记忆，以及从对话生成小说、续更和备份。',
+  summary: '配置模型、创作角色卡、管理对话和记忆、生成小说与备份。第六章介绍如何邀请角色卡参加狼人杀。',
   cover: null,
   originalCover: null,
   chapters: [
     {
       title: '第一章 · 快速上手与模型配置',
       text: [
-        '本手册在「书架」中默认收藏，也可以在「搜索书名」中输入「教程」找到它。',
+        '打开「应用广场 → 书架」即可找到默认收藏的本手册，也可以在「搜索书名」中输入「教程」查找。',
         '',
         '1. 添加模型配置',
         '打开「设置 → 模型配置」，点击「新增配置」。可先打开「配置说明」，再按供应商文档填写以下项目。',
@@ -46,7 +46,7 @@ const builtinGuideTemplate = Object.freeze({
         '• 模型名称：填写供应商文档或控制台提供的模型 ID。API Key 填供应商发放的密钥。',
         '',
         '2. 启用与连通性测试',
-        '保存配置后，点击「测试」验证接口连通性，再点击「启用」即可开始对话。未启用模型时处于离线浏览模式，可正常整理角色卡与阅读书架。',
+        '保存配置后，点击「测试」验证接口连通性。点「启用」可将它设为全局配置。角色卡也能单独指定已保存的配置，无需切换全局配置。',
         '',
         '3. 左侧栏与主题切换',
         '可通过左上角按钮展开或收起侧栏。在「设置 → 外观与通用」可以切换应用主题。点「编辑通用设置」可调节界面字号、字体和默认聊天气泡。'
@@ -55,7 +55,7 @@ const builtinGuideTemplate = Object.freeze({
     {
       title: '第二章 · 应用广场与角色卡',
       text: [
-        '在「应用广场」可以创建、导入和导出角色卡。在「角色卡」页面可按名称、标签或正文搜索，也可以编辑、收藏和置顶角色。',
+        '在「应用广场」可以创建、导入和导出角色卡，也可以邀请角色参加「狼人杀」，玩法见第六章。在「角色卡」页面可按名称、标签或正文搜索，也可以编辑、收藏和置顶角色。',
         '',
         '1. 新建与编辑角色卡',
         '在「应用广场」点「创建角色卡」，填写名称、简介、核心设定和开场白。还可补充备用开场白、标签和世界书。角色图片从本地上传，聊天背景可选预设或上传图片。',
@@ -64,7 +64,11 @@ const builtinGuideTemplate = Object.freeze({
         '启用模型后，新建时可点「AI 随机抽卡」，自动填写名称、简介、设定和开场白。已有部分内容时，点「AI 补全」填充空白项。程序会自动尝试修复模型回复的 JSON 格式，也可以按提示请求修复。确认内容后可手动修改并保存。',
         '',
         '3. 导入和导出',
-        '在「应用广场」点「导入角色卡」可选用兼容的 PNG 或 JSON 文件，例如 SillyTavern Character Card V2。导出时点「导出角色卡」，输入角色名筛选，选中角色后点「保存 PNG」。'
+        '在「应用广场」点「导入角色卡」可选用兼容的 PNG 或 JSON 文件，例如 SillyTavern Character Card V2。导出时点「导出角色卡」，输入角色名筛选，选中角色后点「保存 PNG」。',
+        '',
+        '4. 为角色卡选择 AI 配置',
+        '在「设置 → 模型配置」新增配置。创建或编辑角色卡时，在「AI 配置」中选择已保存的配置，或选择「跟随全局」。抽卡和补全使用当前选择。保存后，该角色的新旧对话、重新生成和狼人杀都会使用此配置。',
+        '未启用全局配置时，已单独指定配置的角色仍可调用模型。删除指定配置后，相关角色自动跟随全局。普通对话、小说润色和随机转生使用全局配置。'
       ].join('\n')
     },
     {
@@ -102,7 +106,7 @@ const builtinGuideTemplate = Object.freeze({
     {
       title: '第五章 · 书架阅读、AI 润色与数据备份',
       text: [
-        '在「书架」输入书名可筛选作品。收藏的作品会优先显示。',
+        '在「应用广场」打开「书架」，输入书名可筛选作品。收藏的作品会优先显示。',
         '',
         '1. 对话转小说与同步续更',
         '在对话页点「导出小说」，可修改默认书名和封面，默认使用角色卡名称和图片。首章收录角色设定与开场白，之后默认每 10 轮一章，一轮包含一条用户消息和一条 AI 回复。保存后作品自动进入书架。',
@@ -114,6 +118,35 @@ const builtinGuideTemplate = Object.freeze({
         '',
         '3. 工作区备份与冗余清理',
         '在「设置 → 数据备份」可以导出工作区 JSON，备份角色卡、对话、书架、人设和通用设置。恢复时可按 ID「合并」，也可用备份「替换」对应的工作区数据。本机模型密钥需单独配置。'
+      ].join('\n')
+    },
+    {
+      title: '第六章 · 邀请角色卡玩狼人杀',
+      text: [
+        '1. 组一桌六人局',
+        '打开「应用广场 → 狼人杀」。你坐在 1 号位。搜索名称或标签，点选 1 至 5 张不同的角色卡，或者点「随机邀请」。点已选名字可取消邀请。点击「开始游戏」，空位会由村庄居民补齐。',
+        '',
+        '2. 查看身份，完成夜间行动',
+        '每局随机分配 2 名狼人、1 名预言家、1 名守卫和 2 名平民。请查看自己的身份和行动提示。',
+        '• 狼人能看到队友，由你替狼队选择一名好人。若目标受到守护，天亮时就无人出局。',
+        '• 预言家每晚查验一人的阵营。标有「仅你可见」的记录不会自动公开，是否在发言时说出结果由你决定。',
+        '• 守卫每晚守护一人，可以守自己，不能连续两晚守同一人。',
+        '• 平民直接点「进入白天」，结合发言和票型寻找狼人。',
+        '',
+        '3. 发言与投票',
+        '天亮后先看对局记录。输入你的推理，或留空跳过。可在下拉框标记怀疑对象，影响其他人的判断。听完讨论再选择投票对象，也可以弃票。最高票者出局，最高票相同则无人出局。',
+        '例如，若你查出 3 号是狼人，可以在发言中说明查验结果并指认 3 号。指认不等于投票，仍需在下一阶段确认投票。',
+        '',
+        '4. 选择 AI 模式',
+        '启用全局模型或邀请已指定配置的角色后，组局时默认勾选「AI 角色发言」。首次默认使用经济模式，重新组局时可以换模式。取消勾选或没有可用配置时，全程离线，不消耗模型用量。',
+        '• 经济模式：每轮讨论按 AI 配置分组，每组请求一次。模型会收到本组的角色名、部分设定、发言意向和近期公开记录。夜间行动和选票由本机决定。',
+        '• 沉浸模式：按座位分别请求，每个角色只拿到自己的设定、身份与私有线索，以及公开座位、记录和此前的发言。夜间由相应角色独立行动。两名狼人均为电脑角色时，一名提议，另一名决定。你是存活狼人时，仍由你决定狼队目标。',
+        '投票时，沉浸模式下的角色同时独立提交选票，全部提交后才公布。比如 5 名电脑角色都在场时，讨论和投票各需 5 次请求，夜间行动还会额外请求，用量和等待时间都会增加。',
+        '两种模式都优先使用角色卡指定的 AI 配置。跟随全局的角色和补位居民使用全局配置。没有可用配置或回复失败时由本机补齐。公开发言可被同桌其他角色使用的模型看到。每局模式会随进度保存。',
+        '',
+        '5. 观战、结算与续局',
+        '出局后可继续观战。狼人全部出局则好人获胜，狼人人数达到在场人数的一半则狼人获胜。第十轮投票后仍未分胜负则平局。结算时会公开全部身份。',
+        '每次行动后自动保存在本机。再次打开「狼人杀」即可续局。点「重新组局」可以调整邀请名单，点「返回对局」可取消。开始新局会替换上一局。对局不包含在工作区备份中，使用备份替换工作区会清除对局。'
       ].join('\n')
     }
   ]
@@ -211,7 +244,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
 
   function snapshot() {
     const { ttsSecret, ...generalPublic } = data.general;
-    const { roulette, ...workspace } = data;
+    const { roulette, werewolf, ...workspace } = data;
     return {
       ...workspace,
       general: { ...generalPublic, hasTtsKey: Boolean(ttsSecret) },
@@ -251,6 +284,11 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     try { key = encryption.decrypt(secret); }
     catch { throw new Error('无法读取 API Key，请编辑配置并重新填写'); }
     return { format, model, url, key };
+  }
+
+  function roleProfileId(roleId) {
+    const role = roleId && data.roles.find(item => item.id === roleId);
+    return role?.profileId || data.activeId;
   }
 
   function saveGeneral(input) {
@@ -388,6 +426,8 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
 
   function saveRole(input) {
     const previous = input.id ? getRole(input.id) : null;
+    const profileId = input.profileId === undefined ? previous?.profileId ?? null : input.profileId || null;
+    if (profileId) getProfile(profileId);
     const alternateGreetings = input.alternateGreetings === undefined
       ? previous?.alternateGreetings ?? []
       : readGreetings(input.alternateGreetings);
@@ -403,6 +443,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     const role = {
       id: previous?.id ?? randomUUID(),
       name: field(input.name, '角色名称', 60),
+      profileId,
       description: field(input.description ?? '', '角色简介', 500, false),
       prompt: field(input.prompt, '角色设定', 24000),
       greeting: field(input.greeting ?? '', '开场白', 4000, false),
@@ -459,6 +500,8 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     if (roleId !== undefined && roleId !== null) {
       const role = getRole(roleId);
       const character = structuredClone(role);
+      // 对话保留角色快照，模型则始终读取当前角色卡的绑定。
+      delete character.profileId;
       const gIndex = Number(options?.greetingIndex ?? 0);
       if (Number.isInteger(gIndex) && gIndex > 0 && character.alternateGreetings?.[gIndex - 1]) {
         character.greeting = character.alternateGreetings[gIndex - 1];
@@ -515,7 +558,14 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       return [...map.values()];
     };
     update(next => {
-      if (Array.isArray(backup.roles)) next.roles = mergeById(next.roles, backup.roles);
+      if (mode === 'replace') delete next.werewolf;
+      if (Array.isArray(backup.roles)) {
+        const validIds = new Set(next.profiles.map(profile => profile.id));
+        next.roles = mergeById(next.roles, backup.roles);
+        for (const role of next.roles) {
+          if (!validIds.has(role.profileId)) role.profileId = null;
+        }
+      }
       if (Array.isArray(backup.sessions)) next.sessions = mergeById(next.sessions, backup.sessions);
       if (Array.isArray(backup.books)) next.books = mergeById(next.books, backup.books);
       if (backup.roulette !== undefined) {
@@ -603,7 +653,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
 
   return {
     snapshot, update, getProfile, saveProfile, requestProfile, saveGeneral, saveAppTheme, saveWelcomeState, saveReaderSettings, requestTtsConfig,
-    getRoulette: () => data.roulette, newId: randomUUID,
+    getRoulette: () => data.roulette, getWerewolf: () => data.werewolf, roleProfileId, newId: randomUUID,
     savePersona, deletePersona, activatePersona,
     saveContext, getRole, saveRole, deleteRole, newSession, getSession, branchSession, editSession,
     getBook, addBook, editBook, deleteBook, setListingFlag, saveSessionDetails,

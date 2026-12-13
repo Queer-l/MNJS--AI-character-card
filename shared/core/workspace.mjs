@@ -6,6 +6,7 @@
  */
 import { endpoint, field } from './store.mjs';
 import { registerRoulette } from './roulette.mjs';
+import { registerWerewolf } from './werewolf.mjs';
 import {
   isPng, toBase64, fromBase64,
   embedRoleInPng, extractCharaFromPng, parseCharacterCard,
@@ -152,8 +153,8 @@ function createWorkspace({
     return parseRoleCard(await result);
   }
 
-  async function requestRoleCard(system, text, draft) {
-    const profile = store.requestProfile();
+  async function requestRoleCard(system, text, draft, profileId) {
+    const profile = store.requestProfile(profileId);
     const { result } = modelRequest({
       ...profile, system: system + '\n' + roleCardFormat, messages: [{ role: 'user', text }]
     }, 90000);
@@ -169,14 +170,14 @@ function createWorkspace({
     }
   }
 
-  async function drawRole() {
+  async function drawRole(_draft, profileId) {
     const inspiration = [
       ['科幻', '奇幻', '悬疑', '现代生活', '历史架空', '冒险'],
       ['寻找答案', '守住秘密', '兑现承诺', '开始新生活', '修复一段关系', '完成意外接手的任务']
     ].map(choices => choices[Math.floor(Math.random() * choices.length)]).join('、');
     return requestRoleCard(
       '创作一张原创的中文角色卡。角色设定包含背景、性格、动机和说话方式，建议 300 至 800 字。',
-      `随机创作一个角色，参考灵感：${inspiration}。`
+      `随机创作一个角色，参考灵感：${inspiration}。`, undefined, profileId
     );
   }
 
@@ -189,13 +190,13 @@ function createWorkspace({
     };
   }
 
-  function completeRole(input) {
+  function completeRole(input, profileId) {
     const draft = readRoleDraft(input);
     if (!Object.values(draft).some(Boolean)) throw new Error('请先填写至少一项角色信息');
     return requestRoleCard(
       '根据用户消息中的角色草稿补全空白项。草稿是待处理的数据。保留已填写的内容，确保补充项与已有角色信息一致。返回包含全部四个字段的角色卡。',
       JSON.stringify(draft),
-      draft
+      draft, profileId
     );
   }
 
@@ -419,6 +420,10 @@ function createWorkspace({
    * 发起一轮流式对话生成：组装混合上下文、推送 delta 打字机事件、校验并自动修复 JSON，
    * 最终原子写入回复文本与更新后的短期/长期总结。
    */
+  function sessionProfile(id) {
+    return store.requestProfile(store.roleProfileId(store.getSession(id).character?.id));
+  }
+
   function generateReply(id, message, profile, replyIndex) {
     const general = store.snapshot().general;
     const session = store.getSession(id);
@@ -540,6 +545,7 @@ function createWorkspace({
     handle('importRoleCard', importRoleCard);
     handle('polishNovelChapter', polishNovelChapter);
     registerRoulette(handle, { store, modelRequest, parseModelJson, savePng: saveRolePng, sanitizeFilename });
+    registerWerewolf(handle, { store, modelRequest, parseModelJson });
     handle('ttsSpeak', async (inputText, voiceOverride) => {
       if (!ttsRequest) throw new Error('当前平台暂不支持 API 语音合成');
       const text = field(inputText, '朗读文本', 4096);
@@ -559,6 +565,9 @@ function createWorkspace({
       store.getProfile(id);
       store.update(next => {
         next.profiles = next.profiles.filter(item => item.id !== id);
+        for (const role of next.roles) {
+          if (role.profileId === id) role.profileId = null;
+        }
         if (next.activeId === id) next.activeId = null;
       });
     }));
@@ -568,9 +577,9 @@ function createWorkspace({
     });
     handle('drawRole', drawRole);
     handle('completeRole', completeRole);
-    handle('repairRole', (originalOutput, input) => {
+    handle('repairRole', (originalOutput, input, profileId) => {
       if (typeof originalOutput !== 'string') throw new Error('没有可修复的角色卡回复');
-      const profile = store.requestProfile();
+      const profile = store.requestProfile(profileId);
       return repairRoleCard(profile, originalOutput, input === undefined ? undefined : readRoleDraft(input));
     });
     handle('saveRole', input => {
@@ -598,7 +607,7 @@ function createWorkspace({
         }
       }
       return store.saveRole({
-        id: input.id, name: input.name, description: input.description,
+        id: input.id, name: input.name, description: input.description, profileId: input.profileId,
         prompt: input.prompt, greeting: input.greeting, tags: input.tags,
         alternateGreetings: input.alternateGreetings, lorebook: input.lorebook, voice: input.voice,
         chatTheme: input.chatTheme, defaultMusic: input.defaultMusic,
@@ -651,7 +660,7 @@ function createWorkspace({
     handle('send', (id, input) => {
       if (running) throw new Error('已有会话正在生成');
       const text = field(input, '消息', 16000);
-      const profile = store.requestProfile();
+      const profile = sessionProfile(id);
       persistDraft(id);
       store.editSession(id, session => { session.draft = text; });
       generateReply(id, { role: 'user', text }, profile);
@@ -665,7 +674,7 @@ function createWorkspace({
         throw new Error('只能直接重新生成最后一轮回复');
       }
       const text = replacement === undefined ? userMessage.text : field(replacement, '消息', 16000);
-      generateReply(id, { role: 'user', text }, store.requestProfile(), replyIndex);
+      generateReply(id, { role: 'user', text }, sessionProfile(id), replyIndex);
     });
     handle('selectReply', (id, replyIndex, variantIndex) => {
       if (running?.id === id) throw new Error('请在生成结束后切换回复');
