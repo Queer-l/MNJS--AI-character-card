@@ -55,9 +55,14 @@ final class ModelProtocol {
             else for (String name : List.of("shortSummary", "longSummary", "reply")) {
                 properties.put(name, Map.of("type", "string"));
             }
-            var schema = Map.of("type", "object", "properties", properties,
+            Object schema = get(config, "outputSchema");
+            if (schema == null) schema = Map.of("type", "object", "properties", properties,
                 "required", new ArrayList<>(properties.keySet()), "additionalProperties", false);
-            String name = test ? "connection_test" : "conversation";
+            String name = test ? "connection_test" : switch (text(config, "schemaType")) {
+                case "" -> "conversation";
+                case "novel" -> "novel_chapter";
+                default -> text(config, "schemaType");
+            };
             switch (format) {
                 case "chat" -> body.put("response_format", Map.of("type", "json_schema", "json_schema",
                     Map.of("name", name, "strict", true, "schema", schema)));

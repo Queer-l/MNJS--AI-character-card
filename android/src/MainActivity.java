@@ -66,6 +66,9 @@ public final class MainActivity extends Activity {
                         if (path.matches("/bgm/(mist|piano|rain)\\.mp3")) {
                             return resource("audio/mpeg", null, getAssets().open("web" + path));
                         }
+                        if ("/battle-meadow.png".equals(path)) {
+                            return resource("image/png", null, getAssets().open("web" + path));
+                        }
                         if (path.matches("/presets/(avatars|backgrounds)/[a-z0-9-]+\\.svg")) {
                             return resource("image/svg+xml", "UTF-8", getAssets().open("web" + path));
                         }
@@ -73,8 +76,8 @@ public final class MainActivity extends Activity {
                             case "/index.html" -> "text/html";
                             case "/style.css", "/mobile.css" -> "text/css";
                             case "/ui.js", "/roulette-tree.js", "/roulette-ui.js", "/werewolf-ui.js", "/platform.mjs",
-                                 "/core/werewolf.mjs",
-                                 "/core/store.mjs", "/core/workspace.mjs", "/core/formats.mjs",
+                                 "/core/werewolf.mjs", "/core/battle.mjs", "/battle-ui.js", "/core/model-output.mjs",
+                                 "/core/store.mjs", "/core/workspace.mjs", "/core/formats.mjs", "/core/text-strategies.mjs",
                                  "/core/roulette.mjs", "/core/roulette-data.mjs" -> "text/javascript";
                             case "/mnjs-icon.svg" -> "image/svg+xml";
                             default -> null;

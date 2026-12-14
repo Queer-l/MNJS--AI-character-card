@@ -1,7 +1,7 @@
 @media (max-width: 640px) {
   .page-header { margin-bottom: 14px; gap: 8px; }
   h1 { font-size: calc(23px * var(--text-scale)); }
-  .role-grid { grid-template-columns: repeat(auto-fill, minmax(134px, 1fr)); gap: 10px; }
+  .role-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 134px), 1fr)); gap: 10px; }
   .role-info { gap: 10px; padding: 12px; align-items: start; }
   .role-info .portrait { width: 72px; }
   .task-row { padding-inline: 9px; gap: 8px; }

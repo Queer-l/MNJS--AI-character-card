@@ -13,6 +13,7 @@ const actions = [
   'newSession', 'openSession', 'deleteSession', 'branchSession', 'draft', 'send', 'regenerate', 'selectReply', 'stop',
   'setListingFlag', 'saveSessionDetails',
   'loadWerewolf', 'startWerewolf', 'playWerewolf',
+  'startBattle', 'playBattle',
   'loadRoulette', 'openRoulette', 'saveRouletteTemplate', 'selectRouletteTemplate', 'importRoulettePng', 'exportRoulettePng',
   'deleteRouletteTemplate', 'deleteRouletteSimulation',
   'startRoulette', 'playRoulette', 'publishRouletteBook', 'expandRouletteChapter'

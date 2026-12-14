@@ -80,6 +80,7 @@ function initializePlatform() {
     notify: update => listener?.(update)
   });
   const actions = {
+    setBattleLandscape: active => native.setBattleLandscape(active),
     roleImageAccept: 'image/png,image/jpeg,image/webp,image/heic,image/heif',
     roleImageUrl: key => '/role-images/' + encodeURIComponent(key),
     onGeneration: callback => { listener = callback; }

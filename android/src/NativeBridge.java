@@ -1,5 +1,6 @@
 package com.dzmm.workbench;
 
+import android.content.pm.ActivityInfo;
 import android.graphics.Bitmap;
 import android.graphics.ImageDecoder;
 import android.security.keystore.KeyGenParameterSpec;
@@ -39,12 +40,26 @@ final class NativeBridge {
     private final java.util.concurrent.ExecutorService workers = Executors.newCachedThreadPool();
     private final ScheduledExecutorService deadlines = Executors.newSingleThreadScheduledExecutor();
     private volatile boolean closed;
+    private Integer orientationBeforeBattle;
 
     NativeBridge(MainActivity context, WebView web, File images) {
         this.context = context;
         this.web = web;
         this.images = images;
         workspace = new AtomicFile(new File(context.getFilesDir(), "workspace.json"));
+    }
+
+    @JavascriptInterface public void setBattleLandscape(boolean active) {
+        context.runOnUiThread(() -> {
+            if (closed || context.isFinishing()) return;
+            if (active && orientationBeforeBattle == null) {
+                orientationBeforeBattle = context.getRequestedOrientation();
+                context.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            } else if (!active && orientationBeforeBattle != null) {
+                context.setRequestedOrientation(orientationBeforeBattle);
+                orientationBeforeBattle = null;
+            }
+        });
     }
 
     @JavascriptInterface public void saveNovelText(String filename, String text) {

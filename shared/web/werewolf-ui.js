@@ -6,8 +6,8 @@ function createWerewolfUI({ view, call, escape, flash, portrait, pageLayout, car
   let useModel = true;
   let mode = 'economy';
   const modes = {
-    economy: ['经济模式', '每轮讨论按 AI 配置分组，每组请求一次。夜间行动和投票由本机决定，等待较短，用量较低。'],
-    immersive: ['沉浸模式', '每个角色单独请求，按座位依次发言，独立投票并决定夜间行动。每次只提供该角色的设定、身份、私有线索和公开信息。请求更多，等待更久。']
+    economy: ['经济模式', '每轮讨论按 AI 配置分组，每组通常请求一次，格式错误时最多追加一次修复。夜间行动和投票由本机决定。'],
+    immersive: ['沉浸模式', '每个角色单独请求，按座位依次发言，独立投票并决定夜间行动。每次只提供该角色的设定、身份、私有线索和公开信息。格式错误时每次最多追加一次修复。']
   };
   let busy = false;
   let draft = '';

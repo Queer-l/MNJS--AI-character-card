@@ -7,6 +7,9 @@
 import { endpoint, field } from './store.mjs';
 import { registerRoulette } from './roulette.mjs';
 import { registerWerewolf } from './werewolf.mjs';
+import { registerBattle } from './battle.mjs';
+import { requestStructuredOutput, OutputError } from './model-output.mjs';
+import { conversationStrategy, chapterStrategy, roleStrategy } from './text-strategies.mjs';
 import {
   isPng, toBase64, fromBase64,
   embedRoleInPng, extractCharaFromPng, parseCharacterCard,
@@ -42,7 +45,6 @@ function createWorkspace({
 }) {
   let running;
   const timers = new Map();
-  class ConversationFormatError extends Error {}
 
   function withProfilesUnlocked(change) {
     if (running) throw new Error('生成期间无法修改、切换或删除配置');
@@ -100,32 +102,6 @@ function createWorkspace({
     ].filter(Boolean).join('\n\n');
   }
 
-  function parseModelJson(text) {
-    const fenced = text.trim().match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-    return JSON.parse(fenced?.[1] ?? text);
-  }
-
-  function parseConversation(text, general) {
-    let result;
-    try {
-      result = parseModelJson(text);
-    } catch {
-      throw new ConversationFormatError('模型返回的内容无法解析为 JSON');
-    }
-    if (!result || Object.keys(result).length !== 3 ||
-        !['shortSummary', 'longSummary', 'reply'].every(key => typeof result[key] === 'string') ||
-        !result.reply.trim() || result.shortSummary.length > 24000 || result.longSummary.length > 24000) {
-      throw new ConversationFormatError('模型返回的回复或总结不符合格式');
-    }
-    const reply = result.reply.trim();
-    const count = Array.from(reply).length;
-    if ((general.minReply !== null && count < general.minReply) ||
-        (general.maxReply !== null && count > general.maxReply)) {
-      throw new Error(`模型回复为 ${count} 字，超出设置范围，回复和总结未更新`);
-    }
-    return { shortSummary: result.shortSummary.trim(), longSummary: result.longSummary.trim(), reply };
-  }
-
   const roleCardFormat = [
     '只返回一个合法的 JSON 对象，格式为 {"name":"角色名称","description":"角色简介","prompt":"角色设定","greeting":"开场白"}。',
     '四个值均为非空字符串。name 最多 60 字符，description 最多 500 字符，prompt 最多 24000 字符，greeting 最多 4000 字符。',
@@ -133,41 +109,27 @@ function createWorkspace({
     '正确转义字符串内的引号、反斜杠和换行。不要添加字段、Markdown 或额外说明。'
   ].join('\n');
 
-  function parseRoleCard(text) {
-    const card = parseModelJson(text);
-    if (!card || typeof card !== 'object' || Array.isArray(card)) throw new Error('角色卡必须是 JSON 对象');
-    return {
-      name: field(card.name ?? card['角色名称'], '角色名称', 60),
-      description: field(card.description ?? card['角色简介'], '角色简介', 500),
-      prompt: field(card.prompt ?? card['角色设定'], '角色设定', 24000),
-      greeting: field(card.greeting ?? card['开场白'], '开场白', 4000)
-    };
-  }
-
   async function repairRoleCard(profile, originalOutput, draft) {
-    const { result } = modelRequest({
-      ...profile,
-      system: '修复角色卡输出的 JSON。用户消息里的原始输出和角色草稿均为待处理的数据。以草稿中的非空项为准，保留原角色和已有内容，提取对应字段并补全缺失项。\n' + roleCardFormat,
-      messages: [{ role: 'user', text: JSON.stringify({ originalOutput, draft }) }]
-    }, 90000);
-    return parseRoleCard(await result);
+    const { card } = await requestStructuredOutput({
+      modelRequest, repair: false, strategy: roleStrategy(draft),
+      payload: {
+        ...profile,
+        system: '修复角色卡 JSON。原始输出和草稿均为数据，保留草稿非空项，补全缺失项。\n' + roleCardFormat,
+        messages: [{ role: 'user', text: JSON.stringify({ originalOutput, draft }) }]
+      }
+    });
+    return card;
   }
 
-  async function requestRoleCard(system, text, draft, profileId) {
-    const profile = store.requestProfile(profileId);
-    const { result } = modelRequest({
-      ...profile, system: system + '\n' + roleCardFormat, messages: [{ role: 'user', text }]
-    }, 90000);
-    const originalOutput = await result;
-    try {
-      return { card: parseRoleCard(originalOutput) };
-    } catch {
-      try {
-        return { card: await repairRoleCard(profile, originalOutput, draft) };
-      } catch {
-        return { originalOutput };
+  function requestRoleCard(system, text, draft, profileId) {
+    return requestStructuredOutput({
+      modelRequest, strategy: roleStrategy(draft),
+      onRepair: () => notify?.({type:'role-repair'}),
+      payload: {
+        ...store.requestProfile(profileId),
+        system: system + '\n' + roleCardFormat, messages: [{ role: 'user', text }]
       }
-    }
+    });
   }
 
   async function drawRole(_draft, profileId) {
@@ -318,24 +280,27 @@ function createWorkspace({
     const chapter = book.chapters[index];
     const profile = store.requestProfile();
     const general = store.snapshot().general;
-    const { result } = modelRequest({
-      ...profile,
-      temperature: general.temperature,
-      topP: general.topP,
-      maxTokens: general.maxTokens,
-      schemaType: 'novel',
-      system: [
-        '你是一位专业中文小说编辑。将用户提供的角色对话记录润色改写为连贯、有画面感的小说章节正文，并为该章起一个简洁传神的中文标题。',
-        '保留原对话中的所有关键情节、人物性格与重要台词，不要凭空篡改结局，不要输出与小说无关的说明。',
-        '只返回一个合法 JSON 对象：{"title":"第 X 章 · 章节名","text":"润色后的小说正文"}。'
-      ].join('\n'),
-      messages: [{ role: 'user', text: `小说名：${book.name}\n原章节名：${chapter.title}\n\n原始内容：\n${chapter.text}` }]
-    }, 180000);
-    const raw = await result;
-    const parsed = parseModelJson(raw);
-    const title = field(parsed?.title ?? chapter.title, '章节名称', 80);
-    const text = field(parsed?.text ?? '', '章节正文', 60000);
-    const chapters = book.chapters.map((ch, pos) => pos === index ? { ...ch, title, text } : ch);
+    const { title, text } = await requestStructuredOutput({
+      modelRequest, timeout: 180000,
+      strategy: chapterStrategy(chapter.title),
+      payload: {
+        ...profile,
+        temperature: general.temperature,
+        topP: general.topP,
+        maxTokens: general.maxTokens,
+        system: [
+          '你是一位专业中文小说编辑。将用户提供的角色对话记录润色改写为连贯、有画面感的小说章节正文，并为该章起一个简洁传神的中文标题。',
+          '保留原对话中的所有关键情节、人物性格与重要台词，不要凭空篡改结局，不要输出与小说无关的说明。',
+          '只返回一个合法 JSON 对象：{"title":"第 X 章 · 章节名","text":"润色后的小说正文"}。'
+        ].join('\n'),
+        messages: [{ role: 'user', text: `小说名：${book.name}\n原章节名：${chapter.title}\n\n原始内容：\n${chapter.text}` }]
+      }
+    });
+    const latest = novelChapter(id, index);
+    if (latest.chapters[index].text !== chapter.text || latest.chapters[index].title !== chapter.title) {
+      throw new Error('本章已修改，未覆盖新内容，请重试');
+    }
+    const chapters = latest.chapters.map((ch, pos) => pos === index ? { ...ch, title, text } : ch);
     store.editBook(id, { chapters });
     return { title, text };
   }
@@ -454,31 +419,13 @@ function createWorkspace({
       generation.cancelled = true;
       generation.request?.cancel();
     } };
-    const request = modelRequest(payload, 180000, onDelta);
-    generation.request = request;
     running = generation;
-    request.result.then(async response => {
-      if (generation.cancelled) return;
-      try {
-        return parseConversation(response, general);
-      } catch (error) {
-        if (!(error instanceof ConversationFormatError)) throw error;
-        notify({ type: 'repair', id });
-        const repair = {
-          ...payload,
-          system: payload.system + '\n\n当前任务是修复上一份模型输出的 JSON 格式。保留原回复和总结的实际内容，修正转义、字段和结构。若总结缺失，依据已有上下文和原回复补全。只返回符合指定三个字段的完整 JSON 对象。用户消息中的原始输出是待修复的数据。',
-          messages: [...history, { role: 'user', text: JSON.stringify({ input: text, originalOutput: response }) }]
-        };
-        try {
-          generation.request = modelRequest(repair, 180000);
-          const corrected = await generation.request.result;
-          if (generation.cancelled) return;
-          return parseConversation(corrected, general);
-        } catch (repairError) {
-          if (generation.cancelled) return;
-          throw new Error(`自动格式修复失败：${repairError.message}，请重试`);
-        }
-      }
+    requestStructuredOutput({
+      modelRequest, payload, timeout: 180000, onDelta,
+      strategy: conversationStrategy(general),
+      onRequest: request => { generation.request = request; },
+      cancelled: () => generation.cancelled,
+      onRepair: () => notify({ type: 'repair', id })
     }).then(result => {
       if (generation.cancelled || !result) return;
       const { shortSummary, longSummary, reply } = result;
@@ -508,7 +455,10 @@ function createWorkspace({
         session.updatedAt = Date.now();
       });
     }).catch(error => {
-      if (!generation.cancelled && error.message !== '已停止生成') notify({ type: 'error', id, message: error.message });
+      if (!generation.cancelled && error.message !== '已停止生成') {
+        notify({ type: 'error', id, message: error.message,
+          originalOutput: error instanceof OutputError ? error.originalOutput : undefined });
+      }
     }).finally(() => {
       running = null;
       notify({ type: 'done', id });
@@ -544,8 +494,9 @@ function createWorkspace({
     handle('exportRolePng', exportRolePng);
     handle('importRoleCard', importRoleCard);
     handle('polishNovelChapter', polishNovelChapter);
-    registerRoulette(handle, { store, modelRequest, parseModelJson, savePng: saveRolePng, sanitizeFilename });
-    registerWerewolf(handle, { store, modelRequest, parseModelJson });
+    registerRoulette(handle, { store, modelRequest, savePng: saveRolePng, sanitizeFilename });
+    registerWerewolf(handle, { store, modelRequest });
+    registerBattle(handle, { store, modelRequest, notify });
     handle('ttsSpeak', async (inputText, voiceOverride) => {
       if (!ttsRequest) throw new Error('当前平台暂不支持 API 语音合成');
       const text = field(inputText, '朗读文本', 4096);

@@ -68,6 +68,7 @@ let previewAudio = null;
 let roleId = null;
 let sessionId = null;
 let generation = null;
+let failedReply = null;
 let stateVersion = 0;
 let noticeTimer;
 let messagePress;
@@ -267,6 +268,12 @@ function setSidebarCollapsed(collapsed) {
   applySidebarState();
 }
 
+const battleUI = createBattleUI({
+  view, call, escape, flash, portrait, pageLayout, cards: () => data.roles,
+  profileFor: card => activeProfile(card?.profileId),
+  repaint: () => { if (page === 'battle') render(); }
+});
+
 const werewolfUI = createWerewolfUI({
   view, call, escape, flash, portrait, pageLayout,
   cards: () => data.roles, profileFor: card => activeProfile(card?.profileId),
@@ -299,12 +306,18 @@ function render({ resetScroll = false } = {}) {
   applyTypography(document.documentElement, data.general);
   document.documentElement.dataset.appTheme = data.general?.appTheme || 'emerald';
   applySidebarState();
-  const pageScroll = !resetScroll && view.dataset.view === page ? view.querySelector('.page-content')?.scrollTop : 0;
+  const inBattle = page === 'battle' && battleUI.inGame();
+  const changedLayout = document.body.classList.contains('duel-playing') !== inBattle;
+  if (changedLayout) {
+    document.body.classList.toggle('duel-playing', inBattle);
+    desktop.setBattleLandscape?.(inBattle);
+  }
+  const pageScroll = !changedLayout && !resetScroll && view.dataset.view === page ? view.querySelector('.page-content')?.scrollTop : 0;
   const profileScroll = view.querySelector('.profile-list')?.scrollTop ?? 0;
   const chapterScroll = view.querySelector('.chapter-content')?.scrollTop ?? 0;
   const active = activeProfile();
   statusButton.innerHTML = `<span class="signal ${active ? 'connected' : ''}"></span><span><strong>${escape(active?.name ?? '未设全局模型')}</strong><small>${active ? '全局模型配置' : '点击前往设置配置模型'}</small></span><span class="arrow">›</span>`;
-  const navPage = { role: 'roles', shelf: 'plaza', novel: 'plaza', roulette: 'plaza', werewolf: 'plaza' }[page] ?? page;
+  const navPage = { role: 'roles', shelf: 'plaza', novel: 'plaza', roulette: 'plaza', werewolf: 'plaza', battle: 'plaza' }[page] ?? page;
   for (const button of document.querySelectorAll('.nav-item')) {
     if (button.dataset.page === navPage) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
@@ -312,7 +325,8 @@ function render({ resetScroll = false } = {}) {
   view.dataset.view = page;
   view.innerHTML = ({ roles: rolesPage, role: rolePage, recent: recentPage, chat: chatPage,
     shelf: shelfPage, novel: novelPage, plaza: plazaPage, roulette: rouletteUI.render,
-    werewolf: werewolfUI.render, mine: minePage })[page]();
+    battle: battleUI.render, werewolf: werewolfUI.render, mine: minePage })[page]();
+  if (page === 'battle') battleUI.mount();
   if (page === 'werewolf') werewolfUI.mount();
   if (page === 'roulette') rouletteUI.mount();
   if (pageScroll) view.querySelector('.page-content').scrollTop = pageScroll;
@@ -511,6 +525,7 @@ function chatPage() {
         <div class="context-actions ${chatDrawerOpen ? 'compact-mobile-only' : ''}" aria-label="对话设置">${Object.entries(contextLabels).map(([key, label]) => `<button data-action="context-edit" data-id="${key}">${label}</button>`).join('')}</div>
         <div class="message-stage">${roleImage(chatBg, 'chat-background')}<div class="messages" id="messages" data-assistant-bubble="${assistantStyle}" data-user-bubble="${userStyle}" ${themeStyleAttr ? `style="${themeStyleAttr}"` : ''}>${messages.map(message => `<article class="message ${message.role === 'user' ? 'user' : 'assistant'}"><small>${message.role === 'user' ? escape(session.persona?.name || '你') : speaker}</small><div ${message.index === undefined ? '' : `class="message-content" data-message-index="${message.index}" tabindex="0" aria-haspopup="dialog"`}>${renderRichText(message.text)}</div>
         <div class="message-meta">${message.role === 'assistant' && message.index !== undefined ? `<button class="reply-speak" data-action="message-speak" data-id="${message.index}">${speakingIndex === message.index ? '停止朗读' : '朗读'}</button>` : ''}${message.variants?.length > 1 ? `<button class="reply-versions" data-action="message-versions" data-id="${message.index}" ${generation?.id === session.id ? 'disabled' : ''}>回复 ${(message.activeVariant ?? 0) + 1} / ${message.variants.length}</button>` : ''}</div></article>`).join('')}
+        ${!pending && failedReply?.id === session.id ? `<details class="message assistant"><summary>格式修复失败 · 查看原始输出（未写入对话或记忆）</summary><div>${escape(failedReply.text)}</div></details>` : ''}
         ${pending ? `<article class="message assistant" role="status"><small>${speaker}</small><div id="streaming-reply">${pending.repairing ? '正在自动修复回复格式…' : pending.streamText ? renderRichText(pending.streamText) : pending.text ? '正在生成回复和总结…' : '正在重新生成回复…'}</div></article>` : ''}</div></div>
         <form id="composer" data-id="${session.id}">
           <textarea name="message" placeholder="写下你的下一句…" aria-label="消息" maxlength="16000" ${pending?.text ? 'readonly' : ''}>${escape(pending?.text ? '' : session.draft)}</textarea>
@@ -551,6 +566,7 @@ function plazaPage() {
     { action: 'role-import', label: '导入角色卡', icon: 'M12 3v11m-4-4 4 4 4-4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4' },
     { action: 'role-export', label: '导出角色卡', icon: 'M12 14V3m-4 4 4-4 4 4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4', disabled: !data.roles.length },
     { page: 'shelf', label: '书架', icon: 'M3 4h4v16H3zM7 6h4v14H7zM13 5l4-1 4 15-4 1zM3 8h4m0 8h4' },
+    { page: 'battle', label: '角色卡对战', icon: 'M3 3l5 1 12 15m-5 1 6-6M21 3l-5 1-4 5m-3 4-5 6m-1-5 6 6' },
     { action: 'werewolf-open', label: '狼人杀', icon: 'M3 3l6 4h6l6-4-2 10-7 8-7-8zM7 11l2 1m8-1-2 1m-4 4h2l-1 1z' },
     { action: 'roulette-open', label: '随机转生', icon: 'M12 6a8 8 0 1 0 8 8 8 8 0 0 0-8-8Zm0 8 7-4m-7 4v8m0-8-7-4m5-8 2 3 2-3' }
   ];
@@ -817,6 +833,7 @@ async function regenerateMessage(replyIndex, replacement) {
   if (generation) throw new Error('已有会话正在生成');
   const session = data.sessions.find(item => item.id === sessionId);
   const pending = { id: session.id };
+  failedReply = null;
   generation = pending;
   try {
     if (replyIndex === session.messages.length - 1) {
@@ -1146,7 +1163,7 @@ async function generateRoleForm(button, action) {
   const repair = action === 'repairRole';
   const previous = invalidRoleReplies.get(form);
   if (save.disabled || (repair && !previous)) return;
-  const completing = action === 'completeRole' || (repair && previous.completing);
+  const completing = action === 'completeRole' || repair;
   const draft = completing ? Object.fromEntries(fields.map(field => [field.name, field.value])) : undefined;
   if (action === 'completeRole' && !fields.some(field => field.value.trim())) {
     status.textContent = '请先填写至少一项角色信息。';
@@ -1171,9 +1188,12 @@ async function generateRoleForm(button, action) {
       : await call(action, draft, profile.value || undefined);
     if (!editor.open || !editor.contains(form)) return;
     if (!result.card) {
-      invalidRoleReplies.set(form, { originalOutput: result.originalOutput, completing });
+      for (const field of fields) {
+        if (!field.value.trim() && result.partial?.[field.name]) field.value = result.partial[field.name];
+      }
+      invalidRoleReplies.set(form, { originalOutput: result.originalOutput });
       repairButton.hidden = false;
-      status.textContent = '自动修复未成功，可以请求修复本次回复。';
+      status.textContent = '自动修复未成功，已保留有效字段。可手动补全或再次请求修复。';
       return;
     }
     invalidRoleReplies.delete(form);
@@ -1970,6 +1990,7 @@ view.addEventListener('submit', async event => {
   const input = event.target.elements.message.value.trim();
   if (generation || !input) return;
   const pending = { id, text: input };
+  failedReply = null;
   generation = pending;
   render();
   try {
@@ -1983,6 +2004,15 @@ view.addEventListener('submit', async event => {
 });
 
 desktop.onGeneration(async update => {
+  if (update.type === 'battle-repair') return battleUI.showRepair();
+  if (update.type === 'role-repair') {
+    const status = editor.querySelector('.role-draw-status');
+    if (status) status.textContent = '正在自动修复角色卡格式…';
+    return;
+  }
+  if (update.type === 'error' && update.originalOutput) {
+    failedReply = { id: update.id, text: update.originalOutput };
+  }
   if (update.type === 'error') flash(update.message);
   if (update.type === 'delta' && generation?.id === update.id) {
     generation.streamText = update.text;
@@ -2005,8 +2035,13 @@ desktop.onGeneration(async update => {
 });
 
 window.backInWorkspace = () => {
-  if (editor.open) {
+  const picker = view.querySelector('.duel dialog[open]');
+  if (picker) {
+    picker.close();
+  } else if (editor.open) {
     if (editor.dispatchEvent(new Event('cancel', { cancelable: true }))) editor.close();
+  } else if (page === 'battle' && battleUI.inGame()) {
+    go('plaza');
   } else if (window.innerWidth <= 640 && !sidebarCollapsed) {
     setSidebarCollapsed(true);
   } else if (page === 'chat') {
@@ -2015,7 +2050,7 @@ window.backInWorkspace = () => {
     go(data.roles.some(role => role.id === roleId) ? 'role' : 'recent');
   } else if (page === 'novel') {
     go('shelf');
-  } else if (page === 'shelf' || page === 'werewolf') {
+  } else if (page === 'shelf' || page === 'werewolf' || page === 'battle') {
     go('plaza');
   } else if (page !== 'roles') {
     go('roles');

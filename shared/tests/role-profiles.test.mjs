@@ -14,7 +14,7 @@ function setup() {
   function modelRequest(payload) {
     calls.push(payload);
     let response;
-    if (payload.schemaType === 'none') {
+    if (payload.schemaType?.startsWith('wolf_')) {
       const { speakers, allowed } = JSON.parse(payload.messages[0].text);
       response = speakers ? Object.fromEntries(speakers.map(p => [p.seat, '发言']))
         : allowed ? {target: allowed[0]} : {line:'发言'};

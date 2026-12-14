@@ -1,4 +1,6 @@
 import { field } from './store.mjs';
+import { requestStructuredOutput } from './model-output.mjs';
+import { chapterStrategy } from './text-strategies.mjs';
 import { roulettePresets, readTemplate, stageRoute } from './roulette-data.mjs';
 import { embedJsonInPng, extractJsonFromPng, isPng } from './formats.mjs';
 
@@ -21,7 +23,7 @@ function chaptersFor(simulation) {
   });
 }
 
-export function registerRoulette(handle, { store, modelRequest, parseModelJson, savePng, sanitizeFilename }) {
+export function registerRoulette(handle, { store, modelRequest, savePng, sanitizeFilename }) {
   const expanding = new Set();
   const getSimulation = id => {
     const simulation = store.getRoulette().simulations.find(entry => entry.id === id);
@@ -168,15 +170,17 @@ export function registerRoulette(handle, { store, modelRequest, parseModelJson, 
         chapter: position + 1, stage: simulation.template.stages[simulation.route[position]].name, result: round.result, note: round.note
       }));
       const previous = simulation.rounds.slice(0, index).filter(round => round.chapter).at(-1)?.chapter;
-      const { result } = modelRequest({
-        ...profile, temperature: general.temperature, topP: general.topP, maxTokens: general.maxTokens, schemaType: 'novel',
-        system: '你是一位中文小说作者。依据故事线和本章大纲写一个完整章节，维持角色和已确认结果，避免把后续章节的事件提前写完。只返回 JSON 对象，字段为 title 和 text。',
-        messages: [{ role: 'user', text: JSON.stringify({ world: simulation.template.name, protagonist: simulation.name,
-          story, currentChapter: index + 1, outline: outline(simulation, index), guidance,
-          previous: previous ? { title: previous.title, ending: previous.text.slice(-2200) } : null }) }]
-      }, 180000);
-      const parsed = parseModelJson(await result);
-      const chapter = { title: field(parsed?.title ?? '', '章节名称', 80), text: field(parsed?.text ?? '', '章节正文', 60000) };
+      const chapter = await requestStructuredOutput({
+        modelRequest, timeout: 180000,
+        strategy: chapterStrategy(),
+        payload: {
+          ...profile, temperature: general.temperature, topP: general.topP, maxTokens: general.maxTokens,
+          system: '你是一位中文小说作者。依据故事线和本章大纲写一个完整章节，维持角色和已确认结果，避免把后续章节的事件提前写完。只返回 JSON 对象，字段为 title 和 text。',
+          messages: [{ role: 'user', text: JSON.stringify({ world: simulation.template.name, protagonist: simulation.name,
+            story, currentChapter: index + 1, outline: outline(simulation, index), guidance,
+            previous: previous ? { title: previous.title, ending: previous.text.slice(-2200) } : null }) }]
+        }
+      });
       return edit(id, (entry, books) => {
         if (entry.createdAt !== simulation.createdAt || JSON.stringify(entry.rounds.map(({ result, note }) => [result, note])) !==
             JSON.stringify(simulation.rounds.map(({ result, note }) => [result, note]))) {

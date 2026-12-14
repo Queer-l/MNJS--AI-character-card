@@ -131,13 +131,13 @@ function buildRequest(config, compatibilityLevel = 0) {
               longSummary: { type: 'string' },
               reply: { type: 'string' }
             };
-      const schema = {
+      const schema = config.outputSchema ?? {
         type: 'object',
         properties,
         required: Object.keys(properties),
         additionalProperties: false
       };
-      const name = test ? 'connection_test' : schemaType === 'novel' ? 'novel_chapter' : 'conversation';
+      const name = test ? 'connection_test' : schemaType === 'novel' ? 'novel_chapter' : schemaType;
       if (format === 'chat') {
         body.response_format = { type: 'json_schema', json_schema: { name, strict: true, schema } };
       } else if (format === 'responses') {
