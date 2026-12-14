@@ -67,3 +67,10 @@ MNJS 是一款本地优先、开源免费的跨端 AI 角色对话与小说创�
 
 - Windows 端使用 Electron，运行与打包命令见 [Windows 说明](desktop/README.md)。
 - Android 端使用 WebView 和原生桥接，SDK 要求与构建命令见 [Android 说明](android/README.md)。
+
+## 通过 GitHub Actions 发布
+
+1. 同步更新桌面端两个 package 文件的版本、Android 的 `versionName` 和递增的 `versionCode`。提交后为该提交创建 `vX.Y.Z` 标签。
+2. 从同一提交在本机签名构建 Android 包，在 GitHub Releases 中为该标签保存草稿并附上 `MNJS-android.apk`。请勿提交签名密钥。
+3. 推送标签后，`MNJS release` 自动测试、打包 Windows 版，校验 APK 的签名、应用 ID 和版本，更新 Windows ZIP 与 `SHA256SUMS.txt`。三个附件验证通过后发布为最新正式版。
+4. 如果先推送标签，工作流会将 Windows 包保存到草稿。补齐 APK 后，在 [Actions](https://github.com/Queer-l/MNJS--AI-character-card/actions/workflows/release.yml) 从 `main` 手动运行，输入同一标签并勾选发布。未勾选时仅更新草稿。重跑不会修改已经公开的版本。

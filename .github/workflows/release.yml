@@ -1,0 +1,96 @@
+name: MNJS release
+run-name: MNJS ${{ inputs.tag || github.ref_name }} release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 已推送的版本标签，例如 v0.4.7
+        required: true
+        type: string
+      publish:
+        description: 两端安装包验证通过后正式发布
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mnjs-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  ZIP: MNJS-windows-x64.zip
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    outputs:
+      sha: ${{ steps.version.outputs.sha }}
+    steps:
+      - name: Validate tag
+        run: |
+          if ($env:TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Expected vX.Y.Z' }
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check tagged version
+        id: version
+        run: |
+          $version = (Get-Content ./desktop/package.json -Raw | ConvertFrom-Json).version
+          if ("v$version" -ne $env:TAG) { throw 'Desktop version mismatch' }
+          "sha=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT
+      - name: Install locked dependencies
+        run: npm ci --prefix desktop --no-audit --no-fund
+      - name: Check JavaScript
+        run: npm --prefix desktop run check
+      - name: Run unit tests
+        run: node --test "shared/tests/*.test.mjs"
+      - name: Build and check Windows ZIP
+        run: |
+          ./desktop/build.ps1
+          $files = tar.exe -tf "dist/$env:ZIP"
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot read ZIP' }
+          foreach ($file in 'MNJS/MNJS.exe','MNJS/resources/app/package.json','MNJS/resources/shared/web/index.html','MNJS/resources/shared/web/battle-meadow.png','MNJS/resources/shared/core/battle.mjs') {
+            if ($files -notcontains $file) { throw "Missing $file" }
+          }
+          if ($files -match 'workspace\.json|role-images/|role-packs/|starter-roles|\.p12|/tests/|/\.git/') { throw 'Unexpected private or development files' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/MNJS-windows-x64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  release:
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/download-artifact@v5
+        with:
+          name: windows
+          path: dist
+      - name: Verify packages and update release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.windows.outputs.sha }}
+          PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+        run: bash .github/scripts/release.sh
