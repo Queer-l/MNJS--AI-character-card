@@ -193,7 +193,7 @@ function openWheelTree(template, dialog, escape, save) {
         return `<div class="tree-option" data-slot="${position}">
           <div class="tree-row">
             <input maxlength="60" data-choice aria-label="选项 ${position + 1}" placeholder="选项名称" value="${escape(option)}">
-            <button type="button" data-tree="remove-option" aria-label="删除选项" ${node.options.length <= 2 ? 'disabled' : ''}>×</button>
+            <button class="danger" type="button" data-tree="remove-option" aria-label="删除选项" ${node.options.length <= 2 ? 'disabled' : ''}>×</button>
           </div>
           <div class="tree-row">
             <select aria-label="下一轮">

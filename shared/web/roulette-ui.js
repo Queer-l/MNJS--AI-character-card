@@ -204,9 +204,10 @@ function createRouletteUI({ view, call, escape, flash, openDialog, editor, canGe
     if (picked) canvas.style.transform = 'rotate(' + rotation(stage(), picked) + 'deg)';
   }
 
-  function dialog(title, body, submitLabel, submit) {
+  function dialog(title, body, submitLabel, submit, destructive = false) {
     openDialog('<form class="wheel-dialog"><h2>' + title + '</h2>' + body +
-      '<div class="form-error" role="alert"></div><footer><button type="button" data-action="dialog-close">取消</button><button class="primary" type="submit">' +
+      '<div class="form-error" role="alert"></div><footer><button type="button" data-action="dialog-close">取消</button><button class="' +
+      (destructive ? 'danger' : 'primary') + '" type="submit">' +
       submitLabel + '</button></footer></form>');
     const form = editor.querySelector('form');
     form.addEventListener('submit', async event => {
@@ -268,7 +269,7 @@ function createRouletteUI({ view, call, escape, flash, openDialog, editor, canGe
         await call('deleteRouletteTemplate', id);
         library = await call('loadRoulette');
         repaint();
-      });
+      }, true);
     },
     'delete-record': button => {
       const { id } = button.dataset;
@@ -280,7 +281,7 @@ function createRouletteUI({ view, call, escape, flash, openDialog, editor, canGe
         if (simulation?.id === id) simulation = null;
         repaint();
         flash('模拟存档已删除');
-      });
+      }, true);
     },
     import: () => dialog('导入轮盘 PNG', '<label>轮盘图片<input name="file" type="file" accept=".png,image/png" required></label>' +
       '<p class="muted">选择带 MNJS 轮盘数据的 PNG。导入后会添加到自创轮盘。</p>', '导入', async form => {

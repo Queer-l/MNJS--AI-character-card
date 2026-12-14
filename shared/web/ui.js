@@ -521,7 +521,7 @@ function chatPage() {
         <button data-action="drawer-toggle" aria-pressed="${chatDrawerOpen}">${chatDrawerOpen ? '收起记忆栏' : '记忆栏'}</button>
         <button data-action="novel-export" data-id="${escape(session.id)}">导出小说</button>
         <button data-action="session-details" data-id="${escape(session.id)}">管理</button>
-        <button data-action="session-delete" data-id="${escape(session.id)}">删除</button></div></header>
+        <button class="danger" data-action="session-delete" data-id="${escape(session.id)}">删除</button></div></header>
         <div class="context-actions ${chatDrawerOpen ? 'compact-mobile-only' : ''}" aria-label="对话设置">${Object.entries(contextLabels).map(([key, label]) => `<button data-action="context-edit" data-id="${key}">${label}</button>`).join('')}</div>
         <div class="message-stage">${roleImage(chatBg, 'chat-background')}<div class="messages" id="messages" data-assistant-bubble="${assistantStyle}" data-user-bubble="${userStyle}" ${themeStyleAttr ? `style="${themeStyleAttr}"` : ''}>${messages.map(message => `<article class="message ${message.role === 'user' ? 'user' : 'assistant'}"><small>${message.role === 'user' ? escape(session.persona?.name || '你') : speaker}</small><div ${message.index === undefined ? '' : `class="message-content" data-message-index="${message.index}" tabindex="0" aria-haspopup="dialog"`}>${renderRichText(message.text)}</div>
         <div class="message-meta">${message.role === 'assistant' && message.index !== undefined ? `<button class="reply-speak" data-action="message-speak" data-id="${message.index}">${speakingIndex === message.index ? '停止朗读' : '朗读'}</button>` : ''}${message.variants?.length > 1 ? `<button class="reply-versions" data-action="message-versions" data-id="${message.index}" ${generation?.id === session.id ? 'disabled' : ''}>回复 ${(message.activeVariant ?? 0) + 1} / ${message.variants.length}</button>` : ''}</div></article>`).join('')}
@@ -714,7 +714,7 @@ function minePage() {
             <div class="profile-actions"><button data-action="profile-enable" data-id="${profile.id}" ${enabled || generation ? 'disabled' : ''}>启用</button>
             <button data-action="profile-test" data-id="${profile.id}" ${test?.busy ? 'disabled' : ''}>${test?.busy ? '测试中…' : '测试连接'}</button>
             <button data-action="profile-edit" data-id="${profile.id}" ${disabled}>编辑</button>
-            <button data-action="profile-delete" data-id="${profile.id}" ${disabled}>删除</button></div>
+            <button class="danger" data-action="profile-delete" data-id="${profile.id}" ${disabled}>删除</button></div>
             ${test && !test.busy ? `<p class="test-result ${test.ok ? 'success' : 'failure'}" role="status">${escape(test.text)}</p>` : ''}</article>`;
         }).join('') || '<div class="empty">还没有模型配置。新增并启用一个模型后即可生成回复。</div>'}</div>
       </div>
@@ -732,7 +732,7 @@ function minePage() {
             <div class="profile-actions">
               <button data-action="persona-activate" data-id="${escape(persona.id)}" ${isDefault ? 'disabled' : ''}>设为默认</button>
               <button data-action="persona-edit" data-id="${escape(persona.id)}">编辑</button>
-              <button data-action="persona-delete" data-id="${escape(persona.id)}">删除</button>
+              <button class="danger" data-action="persona-delete" data-id="${escape(persona.id)}">删除</button>
             </div></article>`;
         }).join('') || '<div class="empty">还没有用户人设。点击右上角「新增人设」即可创建。</div>'}</div>
       </div>
@@ -1013,7 +1013,7 @@ function loreRowHtml(entry = {}) {
     <input name="loreKeys" value="${escape((entry.keys ?? []).join(', '))}" placeholder="触发关键词（逗号分隔）" maxlength="400">
     <textarea name="loreContent" rows="2" placeholder="命中关键词时注入的世界观/人物/物品设定" maxlength="4000">${escape(entry.content ?? '')}</textarea>
     <div class="actions"><label class="check"><input type="checkbox" name="loreEnabled" ${entry.enabled !== false ? 'checked' : ''}>启用</label>
-    <button type="button" data-action="lore-remove">删除词条</button></div>
+    <button type="button" class="danger" data-action="lore-remove">删除词条</button></div>
   </div>`;
 }
 
