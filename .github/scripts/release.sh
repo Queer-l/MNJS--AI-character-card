@@ -56,8 +56,11 @@ fi
 gh api -H 'Accept: application/octet-stream' "$repo/releases/assets/$(asset "$apk" id)" > "$apk"
 verify "$apk"
 tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-cert=$("$tools/apksigner" verify --print-certs "$apk")
-grep -Fqx "Signer #1 certificate SHA-256 digest: $signer" <<<"$cert" || fail "APK signer mismatch"
+echo "Verifying Android package with $tools"
+# Hash the certificate bytes directly, independent of the SDK's diagnostic wording.
+cert=$("$tools/apksigner" verify --print-certs-pem "$apk")
+actual=$(openssl x509 -outform DER <<<"$cert" | sha256sum | cut -d' ' -f1)
+[[ "$actual" == "$signer" ]] || fail "APK signer mismatch: $actual"
 metadata=$("$tools/aapt2" dump badging "$apk")
 grep -Fq "package: name='com.dzmm.workbench' " <<<"$metadata" || fail "Unexpected application ID"
 grep -Fq "versionName='${TAG#v}'" <<<"$metadata" || fail "APK version mismatch"
