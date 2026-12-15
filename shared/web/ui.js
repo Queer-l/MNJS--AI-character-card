@@ -44,7 +44,7 @@ const settingsTabs = [
 ];
 let settingsTab = 'appearance';
 let roleTagFilter = '';
-let chatDrawerOpen = typeof window !== 'undefined' ? window.innerWidth >= 1020 : true;
+let chatDrawerOpen = false;
 let sidebarCollapsed = typeof window !== 'undefined' ? window.innerWidth <= 640 : false;
 const WELCOME_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const BUILTIN_GUIDE_ID = 'builtin-guide';
@@ -235,7 +235,7 @@ async function toggleBgm(bgm) {
   if (!bgm) return;
   if (bgmState.playing && bgmState.url === bgm.url) {
     stopBgm();
-    render();
+    syncMusicButton();
     return;
   }
   stopPreviewBgm();
@@ -247,12 +247,17 @@ async function toggleBgm(bgm) {
   try {
     await bgmAudio.play();
     bgmState.playing = true;
-    render();
+    syncMusicButton();
   } catch {
     bgmState.playing = false;
     flash('无法播放该背景音乐，请检查音频文件');
-    render();
+    syncMusicButton();
   }
+}
+
+function syncMusicButton() {
+  view.querySelector('[data-action="bgm-toggle"]')?.setAttribute('aria-pressed', String(bgmState.playing));
+  view.querySelector('.bgm-bar .eq-bars')?.classList.toggle('playing', bgmState.playing);
 }
 
 function applySidebarState() {
@@ -295,6 +300,7 @@ const rouletteUI = createRouletteUI({
 });
 
 function go(next) {
+  if (next !== 'chat') chatDrawerOpen = false;
   if (next !== 'chat' && bgmState.playing) stopBgm();
   page = next;
   render();
@@ -497,6 +503,37 @@ function bubbleStyle(value) {
   return Object.hasOwn(bubbleLabels, value) ? value : 'classic';
 }
 
+function chatTools(session, bgm) {
+  const tools = [
+    ['drawer-toggle', '记忆管理', 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM3 9h18M10 9v12', `aria-expanded="${chatDrawerOpen}" aria-controls="memory-panel"`],
+    ...(bgm ? [['bgm-toggle', '背景音乐', 'M9 18V5l12-2v13M9 18a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0M21 16a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0', `aria-pressed="${bgmState.playing}"`]] : []),
+    ['novel-export', '导出小说', 'M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15'],
+    ['session-details', '对话管理', 'M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M8 4v4h4V4ZM14 10v4h4v-4ZM6 16v4h4v-4Z'],
+    ['session-delete', '删除对话', 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7']
+  ];
+  return `<div id="chat-tools" hidden>
+    <div class="chat-tool-grid">${tools.map(([action, label, path, attrs = '']) =>
+      `<button type="button" data-action="${action}" data-id="${escape(session.id)}" ${attrs}>
+        <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg></span>${label}
+      </button>`).join('')}</div>
+    ${bgm ? `<div class="bgm-bar"><span class="eq-bars ${bgmState.playing ? 'playing' : ''}" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="track-name">${escape(bgm.label)}</span>
+      <input type="range" id="bgm-volume" min="0" max="100" value="${Math.round(bgmVolume * 100)}" aria-label="音乐音量"></div>` : ''}
+  </div>`;
+}
+
+function setChatTools(open) {
+  const tray = view.querySelector('#chat-tools');
+  if (!tray || tray.hidden === !open) return;
+  const messages = view.querySelector('#messages');
+  const atBottom = messages.scrollHeight - messages.clientHeight - messages.scrollTop < 8;
+  tray.hidden = !open;
+  const toggle = view.querySelector('.tools-toggle');
+  toggle.setAttribute('aria-expanded', String(open));
+  if (!open && tray.contains(document.activeElement)) toggle.focus({ preventScroll: true });
+  if (atBottom) scrollChat();
+}
+
 function chatPage() {
   const session = data.sessions.find(item => item.id === sessionId);
   if (!session) return '';
@@ -523,25 +560,28 @@ function chatPage() {
         <header class="conversation-header"><div class="actions">
         ${character && data.roles.some(role => role.id === character.id) ? `<button data-action="role-open" data-id="${escape(character.id)}">‹ 角色</button>` : '<button data-page="recent">‹ 最近</button>'}
         ${portrait(character)}<div><h1>${escape(session.title || character?.name || '模型聊天')}</h1><p>${escape([liveRole?.profileId && active?.name, active?.model ?? '离线模式', session.persona?.name && `人设：${session.persona.name}`].filter(Boolean).join(' · '))}</p></div></div>
-        <div class="actions">
-        ${bgm ? `<div class="bgm-bar"><button class="bgm-pill" data-action="bgm-toggle" aria-pressed="${bgmState.playing}"><span class="eq-bars ${bgmState.playing ? 'playing' : ''}" aria-hidden="true"><i></i><i></i><i></i></span>${escape(bgm.label.slice(0, 12))}</button><input type="range" id="bgm-volume" min="0" max="100" value="${Math.round(bgmVolume * 100)}" aria-label="音乐音量" title="音乐音量"></div>` : ''}
-        <button data-action="drawer-toggle" aria-pressed="${chatDrawerOpen}">${chatDrawerOpen ? '收起记忆栏' : '记忆栏'}</button>
-        <button data-action="novel-export" data-id="${escape(session.id)}">导出小说</button>
-        <button data-action="session-details" data-id="${escape(session.id)}">管理</button>
-        <button class="danger" data-action="session-delete" data-id="${escape(session.id)}">删除</button></div></header>
-        <div class="context-actions ${chatDrawerOpen ? 'compact-mobile-only' : ''}" aria-label="对话设置">${Object.entries(contextLabels).map(([key, label]) => `<button data-action="context-edit" data-id="${key}">${label}</button>`).join('')}</div>
+        </header>
         <div class="message-stage">${roleImage(chatBg, 'chat-background')}<div class="messages" id="messages" data-assistant-bubble="${assistantStyle}" data-user-bubble="${userStyle}" ${themeStyleAttr ? `style="${themeStyleAttr}"` : ''}>${messages.map(message => `<article class="message ${message.role === 'user' ? 'user' : 'assistant'}"><small>${message.role === 'user' ? escape(session.persona?.name || '你') : speaker}</small><div class="message-content"${message.index === undefined ? '' : ` data-message-index="${message.index}" tabindex="0" aria-haspopup="dialog"`}>${renderRichText(message.text)}</div>
         <div class="message-meta">${message.role === 'assistant' && message.index !== undefined ? `<button class="reply-speak" data-action="message-speak" data-id="${message.index}">${speakingIndex === message.index ? '停止朗读' : '朗读'}</button>` : ''}${message.variants?.length > 1 ? `<button class="reply-versions" data-action="message-versions" data-id="${message.index}" ${generation?.id === session.id ? 'disabled' : ''}>回复 ${(message.activeVariant ?? 0) + 1} / ${message.variants.length}</button>` : ''}</div></article>`).join('')}
         ${!pending && failedReply?.id === session.id ? `<details class="message assistant"><summary>格式修复失败 · 查看原始输出（未写入对话或记忆）</summary><div>${escape(failedReply.text)}</div></details>` : ''}
         ${pending ? `<article class="message assistant" role="status"><small>${speaker}</small><div id="streaming-reply">${pending.repairing ? '正在自动修复回复格式…' : pending.streamText ? renderRichText(pending.streamText) : pending.text ? '正在生成回复和总结…' : '正在重新生成回复…'}</div></article>` : ''}</div></div>
         <form id="composer" data-id="${session.id}">
-          <textarea name="message" placeholder="写下你的下一句…" aria-label="消息" maxlength="16000" ${pending?.text ? 'readonly' : ''}>${escape(pending?.text ? '' : session.draft)}</textarea>
-          <div class="composer-controls"><span>${!active ? '草稿保存在本地' : 'Enter 发送 · Shift + Enter 换行'}</span>
-          ${generation ? '<button type="button" data-action="stop">停止生成</button>' : active ? '<button class="primary">发送</button>' : '<button type="button" data-page="mine">前往设置</button>'}</div>
+          <div class="composer-row">
+            <textarea rows="1" name="message" placeholder="写下你的下一句…" aria-label="消息" maxlength="16000" ${pending?.text ? 'readonly' : ''}>${escape(pending?.text ? '' : session.draft)}</textarea>
+            ${generation ? '<button type="button" data-action="stop">停止生成</button>' : active ? '<button class="primary">发送</button>' : '<button type="button" data-page="mine">前往设置</button>'}
+          </div>
+          <div class="composer-controls">
+            <span>${!active ? '草稿保存在本地' : 'Enter 发送 · Shift + Enter 换行'}</span>
+            <button type="button" class="tools-toggle" data-action="tools-toggle" aria-label="对话工具" aria-expanded="false" aria-controls="chat-tools">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M6.5 12h11M12 6.5v11"/></svg>
+            </button>
+          </div>
+          ${chatTools(session, bgm)}
         </form>
       </div>
-      ${chatDrawerOpen ? `<aside class="memory-drawer" aria-label="实时记忆与设定">
-        <div class="drawer-head"><strong>实时记忆与设定</strong><span class="tag enabled">自动更新</span></div>
+      <aside id="memory-panel" class="memory-drawer" aria-label="记忆管理" ${chatDrawerOpen ? '' : 'hidden'}>
+        <div class="drawer-head"><strong>记忆管理</strong><span class="tag enabled">自动更新</span>
+          <button data-action="drawer-toggle" aria-label="关闭记忆管理">收起</button></div>
         <div class="drawer-card">
           <div class="drawer-card-head"><span>短期总结</span><button data-action="context-edit" data-id="shortSummary">编辑</button></div>
           <p class="drawer-text">${escape(session.shortSummary || '暂无短期总结，对话后将自动生成。')}</p>
@@ -563,7 +603,7 @@ function chatPage() {
           <p class="drawer-text">${covered > 0 ? `总结已覆盖前 ${escape(covered)} 条消息` : '总结覆盖位置未确认'}</p>
           ${session.persona ? `<p class="drawer-text">当前人设：${escape(session.persona.name)}</p>` : ''}
         </div>
-      </aside>` : ''}
+      </aside>
     </section>`;
 }
 
@@ -1530,9 +1570,16 @@ const actions = {
     roleTagFilter = tag || '';
     render({ resetScroll: true });
   },
+  'tools-toggle': () => setChatTools(view.querySelector('#chat-tools').hidden),
   'drawer-toggle': () => {
+    setChatTools(false);
     chatDrawerOpen = !chatDrawerOpen;
-    render();
+    const panel = view.querySelector('#memory-panel');
+    const toggle = view.querySelector('[aria-controls="memory-panel"]');
+    panel.hidden = !chatDrawerOpen;
+    panel.closest('.conversation').classList.toggle('with-drawer', chatDrawerOpen);
+    toggle.setAttribute('aria-expanded', String(chatDrawerOpen));
+    (chatDrawerOpen ? panel.querySelector('button') : view.querySelector('.tools-toggle')).focus({ preventScroll: true });
   },
   'bgm-toggle': async () => {
     const session = data.sessions.find(item => item.id === sessionId);
@@ -1776,6 +1823,7 @@ document.addEventListener('click', async event => {
     return;
   }
   const button = event.target.closest('button');
+  if (page === 'chat' && !event.target.closest('.tools-toggle, .bgm-bar, [data-action="bgm-toggle"]')) setChatTools(false);
   if (!button || button.disabled) return;
   if (button.dataset.plazaFilter) return filterPlaza(button.dataset.plazaFilter);
   if (button.id === 'plaza-reset') {
@@ -2029,7 +2077,15 @@ view.addEventListener('contextmenu', event => {
   messageMenu(Number(content.dataset.messageIndex));
 });
 
+view.addEventListener('focusin', event => {
+  if (event.target.name === 'message') setChatTools(false);
+});
+
 view.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && view.querySelector('#chat-tools:not([hidden])')) {
+    setChatTools(false);
+    return;
+  }
   if (event.target.matches('[data-message-index]') && ['Enter', ' '].includes(event.key)) {
     event.preventDefault();
     messageMenu(Number(event.target.dataset.messageIndex));
@@ -2102,6 +2158,10 @@ window.backInWorkspace = () => {
     go('plaza');
   } else if (window.innerWidth <= 640 && !sidebarCollapsed) {
     setSidebarCollapsed(true);
+  } else if (page === 'chat' && view.querySelector('#chat-tools:not([hidden])')) {
+    setChatTools(false);
+  } else if (page === 'chat' && chatDrawerOpen) {
+    actions['drawer-toggle']();
   } else if (page === 'chat') {
     const character = data.sessions.find(session => session.id === sessionId)?.character;
     roleId = character?.id ?? null;

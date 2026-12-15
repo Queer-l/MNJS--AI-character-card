@@ -7,7 +7,7 @@
   .task-row { padding-inline: 9px; gap: 8px; }
   .task-row time { font-size: calc(11px * var(--text-scale)); white-space: normal; }
   .conversation-header { flex-wrap: wrap; gap: 5px; }
-  .conversation-header button, .context-actions button { padding-inline: 7px; }
+  .conversation-header button { padding-inline: 7px; }
   .messages { padding: 10px; }
   #composer { margin: 0 7px 7px; }
   dialog { padding: 14px; }
