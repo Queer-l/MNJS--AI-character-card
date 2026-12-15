@@ -625,6 +625,30 @@ body { transition: grid-template-columns .2s ease; }
   }
 }
 
+.plaza-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-bottom: 18px;
+}
+.plaza-controls input { flex: 1 1 240px; min-width: 0; max-width: 480px; border-radius: 12px; }
+.plaza-controls > div { display: flex; flex-wrap: wrap; gap: 5px; }
+.plaza-controls [data-plaza-filter] {
+  padding: 8px clamp(7px, 1vw, 13px);
+  font-size: .93rem;
+  border-radius: 20px;
+}
+.plaza-controls [aria-pressed="true"] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+.plaza-results [hidden] { display: none; }
+.plaza-results section { margin-bottom: 22px; }
+.plaza-results h2 { display: flex; align-items: center; gap: 9px; margin: 0 0 10px; font-size: 1.06rem; }
+.plaza-results h2 span { color: var(--muted); font-size: .85rem; font-weight: 500; }
+.plaza-results h2::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .plaza-tools {
   display: grid;
   /* 按内容区和五字标签计算列宽，保留空列以免宽屏图标过大。 */

@@ -530,7 +530,7 @@ function chatPage() {
         <button data-action="session-details" data-id="${escape(session.id)}">管理</button>
         <button class="danger" data-action="session-delete" data-id="${escape(session.id)}">删除</button></div></header>
         <div class="context-actions ${chatDrawerOpen ? 'compact-mobile-only' : ''}" aria-label="对话设置">${Object.entries(contextLabels).map(([key, label]) => `<button data-action="context-edit" data-id="${key}">${label}</button>`).join('')}</div>
-        <div class="message-stage">${roleImage(chatBg, 'chat-background')}<div class="messages" id="messages" data-assistant-bubble="${assistantStyle}" data-user-bubble="${userStyle}" ${themeStyleAttr ? `style="${themeStyleAttr}"` : ''}>${messages.map(message => `<article class="message ${message.role === 'user' ? 'user' : 'assistant'}"><small>${message.role === 'user' ? escape(session.persona?.name || '你') : speaker}</small><div ${message.index === undefined ? '' : `class="message-content" data-message-index="${message.index}" tabindex="0" aria-haspopup="dialog"`}>${renderRichText(message.text)}</div>
+        <div class="message-stage">${roleImage(chatBg, 'chat-background')}<div class="messages" id="messages" data-assistant-bubble="${assistantStyle}" data-user-bubble="${userStyle}" ${themeStyleAttr ? `style="${themeStyleAttr}"` : ''}>${messages.map(message => `<article class="message ${message.role === 'user' ? 'user' : 'assistant'}"><small>${message.role === 'user' ? escape(session.persona?.name || '你') : speaker}</small><div class="message-content"${message.index === undefined ? '' : ` data-message-index="${message.index}" tabindex="0" aria-haspopup="dialog"`}>${renderRichText(message.text)}</div>
         <div class="message-meta">${message.role === 'assistant' && message.index !== undefined ? `<button class="reply-speak" data-action="message-speak" data-id="${message.index}">${speakingIndex === message.index ? '停止朗读' : '朗读'}</button>` : ''}${message.variants?.length > 1 ? `<button class="reply-versions" data-action="message-versions" data-id="${message.index}" ${generation?.id === session.id ? 'disabled' : ''}>回复 ${(message.activeVariant ?? 0) + 1} / ${message.variants.length}</button>` : ''}</div></article>`).join('')}
         ${!pending && failedReply?.id === session.id ? `<details class="message assistant"><summary>格式修复失败 · 查看原始输出（未写入对话或记忆）</summary><div>${escape(failedReply.text)}</div></details>` : ''}
         ${pending ? `<article class="message assistant" role="status"><small>${speaker}</small><div id="streaming-reply">${pending.repairing ? '正在自动修复回复格式…' : pending.streamText ? renderRichText(pending.streamText) : pending.text ? '正在生成回复和总结…' : '正在重新生成回复…'}</div></article>` : ''}</div></div>
@@ -569,22 +569,59 @@ function chatPage() {
 
 function plazaPage() {
   const tools = [
-    { action: 'role-new', label: '创建角色卡', icon: 'M14 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v5M8 9h8m-8 4h4m6 1v8m-4-4h8' },
-    { action: 'role-import', label: '导入角色卡', icon: 'M12 3v11m-4-4 4 4 4-4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4' },
-    { action: 'role-export', label: '导出角色卡', icon: 'M12 14V3m-4 4 4-4 4 4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4', disabled: !data.roles.length },
-    { page: 'shelf', label: '书架', icon: 'M3 4h4v16H3zM7 6h4v14H7zM13 5l4-1 4 15-4 1zM3 8h4m0 8h4' },
-    { page: 'battle', label: '角色卡对战', icon: 'M3 3l5 1 12 15m-5 1 6-6M21 3l-5 1-4 5m-3 4-5 6m-1-5 6 6' },
-    { action: 'werewolf-open', label: '狼人杀', icon: 'M3 3l6 4h6l6-4-2 10-7 8-7-8zM7 11l2 1m8-1-2 1m-4 4h2l-1 1z' },
-    { action: 'undercover-open', label: '谁是卧底', icon: 'M2 11h20M5 11l3-8 4 2 4-2 3 8M3 15a4 4 0 1 0 8 0zM13 15a4 4 0 1 0 8 0zM11 16h2' },
-    { action: 'roulette-open', label: '随机转生', icon: 'M12 6a8 8 0 1 0 8 8 8 8 0 0 0-8-8Zm0 8 7-4m-7 4v8m0-8-7-4m5-8 2 3 2-3' }
+    { action: 'role-new', group: '创作工具', label: '创建角色卡', icon: 'M14 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v5M8 9h8m-8 4h4m6 1v8m-4-4h8' },
+    { action: 'role-import', group: '创作工具', label: '导入角色卡', icon: 'M12 3v11m-4-4 4 4 4-4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4' },
+    { action: 'role-export', group: '创作工具', label: '导出角色卡', icon: 'M12 14V3m-4 4 4-4 4 4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4', disabled: !data.roles.length },
+    { page: 'shelf', group: '阅读空间', label: '书架', icon: 'M3 4h4v16H3zM7 6h4v14H7zM13 5l4-1 4 15-4 1zM3 8h4m0 8h4' },
+    { page: 'battle', group: '娱乐游戏', label: '角色卡对战', icon: 'M3 3l5 1 12 15m-5 1 6-6M21 3l-5 1-4 5m-3 4-5 6m-1-5 6 6' },
+    { action: 'werewolf-open', group: '娱乐游戏', label: '狼人杀', icon: 'M3 3l6 4h6l6-4-2 10-7 8-7-8zM7 11l2 1m8-1-2 1m-4 4h2l-1 1z' },
+    { action: 'undercover-open', group: '娱乐游戏', label: '谁是卧底', icon: 'M2 11h20M5 11l3-8 4 2 4-2 3 8M3 15a4 4 0 1 0 8 0zM13 15a4 4 0 1 0 8 0zM11 16h2' },
+    { action: 'roulette-open', group: '娱乐游戏', label: '随机转生', icon: 'M12 6a8 8 0 1 0 8 8 8 8 0 0 0-8-8Zm0 8 7-4m-7 4v8m0-8-7-4m5-8 2 3 2-3' }
   ];
+  const groups = [...new Set(tools.map(tool => tool.group))];
   return pageLayout('<h1>应用广场</h1>',
-    `<section class="plaza-tools" aria-label="应用与工具">${tools.map(tool => `
+    `<div class="plaza-results">${groups.map(group => `
+      <section data-plaza-group="${group}">
+        <h2>${group} <span>${tools.filter(tool => tool.group === group).length}</span></h2>
+        <div class="plaza-tools">${tools.filter(tool => tool.group === group).map(tool => `
       <button type="button" class="plaza-tool" ${tool.page ? `data-page="${tool.page}"` : `data-action="${tool.action}"`} ${tool.disabled ? 'disabled title="请先创建或导入角色卡"' : ''}>
         <span class="plaza-tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="${tool.icon}"/></svg></span>
         <strong>${tool.label}</strong>
       </button>`).join('')}
-    </section>`);
+        </div>
+      </section>`).join('')}
+      <div class="empty" hidden>没有匹配的应用 <button type="button" id="plaza-reset">清除筛选</button></div>
+    </div>`, { tools: `<div class="plaza-controls">
+      <input type="search" id="plaza-search" aria-label="搜索应用或分类" placeholder="搜索应用或分类">
+      <div role="group" aria-label="应用分类">${['全部', ...groups].map(group =>
+        `<button type="button" data-plaza-filter="${group}" aria-pressed="${group === '全部'}">${group}</button>`).join('')}</div>
+    </div>` });
+}
+
+
+function filterPlaza(category) {
+  const input = view.querySelector('#plaza-search');
+  const query = input.value.trim().toLowerCase();
+  const filters = view.querySelectorAll('[data-plaza-filter]');
+  if (category) {
+    for (const button of filters) button.setAttribute('aria-pressed', String(button.dataset.plazaFilter === category));
+  }
+  const selected = view.querySelector('[data-plaza-filter][aria-pressed="true"]').dataset.plazaFilter;
+  let total = 0;
+  for (const section of view.querySelectorAll('[data-plaza-group]')) {
+    const group = section.dataset.plazaGroup;
+    let count = 0;
+    for (const tool of section.querySelectorAll('.plaza-tool')) {
+      tool.hidden = (selected !== '全部' && selected !== group) ||
+        !(group.includes(query) || tool.textContent.trim().toLowerCase().includes(query));
+      if (!tool.hidden) count++;
+    }
+    section.hidden = !count;
+    section.querySelector('h2 span').textContent = count;
+    total += count;
+  }
+  view.querySelector('.plaza-results .empty').hidden = total > 0;
+  view.querySelector('.page-content').scrollTop = 0;
 }
 
 function shelfPage() {
@@ -1740,6 +1777,14 @@ document.addEventListener('click', async event => {
   }
   const button = event.target.closest('button');
   if (!button || button.disabled) return;
+  if (button.dataset.plazaFilter) return filterPlaza(button.dataset.plazaFilter);
+  if (button.id === 'plaza-reset') {
+    const input = view.querySelector('#plaza-search');
+    input.value = '';
+    filterPlaza('全部');
+    input.focus();
+    return;
+  }
   if (button.id === 'model-status') settingsTab = 'models';
   if (button.dataset.page) {
     go(button.dataset.page);
@@ -1913,6 +1958,7 @@ view.addEventListener('change', async event => {
 });
 
 view.addEventListener('input', event => {
+  if (event.target.id === 'plaza-search') return filterPlaza();
   if (event.target.id === 'bgm-volume') {
     bgmVolume = Math.max(0, Math.min(1, Number(event.target.value) / 100));
     bgmAudio.volume = bgmVolume;
