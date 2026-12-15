@@ -77,6 +77,7 @@ public final class MainActivity extends Activity {
                             case "/style.css", "/mobile.css" -> "text/css";
                             case "/ui.js", "/roulette-tree.js", "/roulette-ui.js", "/werewolf-ui.js", "/platform.mjs",
                                  "/core/werewolf.mjs", "/core/battle.mjs", "/battle-ui.js", "/core/model-output.mjs",
+                                 "/core/undercover.mjs", "/undercover-ui.js",
                                  "/core/store.mjs", "/core/workspace.mjs", "/core/formats.mjs", "/core/text-strategies.mjs",
                                  "/core/roulette.mjs", "/core/roulette-data.mjs" -> "text/javascript";
                             case "/mnjs-icon.svg" -> "image/svg+xml";

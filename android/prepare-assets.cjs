@@ -5,7 +5,7 @@ const shared = path.resolve(__dirname, '../shared');
 const web = path.resolve(process.argv[2], 'web');
 fs.mkdirSync(web, { recursive: true });
 
-for (const name of ['ui.js', 'roulette-tree.js', 'roulette-ui.js', 'werewolf-ui.js', 'battle-ui.js', 'battle-meadow.png', 'style.css', 'mnjs-icon.svg', 'bgm', 'presets']) {
+for (const name of ['ui.js', 'roulette-tree.js', 'roulette-ui.js', 'werewolf-ui.js', 'undercover-ui.js', 'battle-ui.js', 'battle-meadow.png', 'style.css', 'mnjs-icon.svg', 'bgm', 'presets']) {
   fs.cpSync(path.join(shared, 'web', name), path.join(web, name), { recursive: true });
 }
 fs.cpSync(path.join(shared, 'core'), path.join(web, 'core'), { recursive: true });

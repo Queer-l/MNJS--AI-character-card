@@ -7,6 +7,7 @@
 import { endpoint, field } from './store.mjs';
 import { registerRoulette } from './roulette.mjs';
 import { registerWerewolf } from './werewolf.mjs';
+import { registerUndercover } from './undercover.mjs';
 import { registerBattle } from './battle.mjs';
 import { requestStructuredOutput, OutputError } from './model-output.mjs';
 import { conversationStrategy, chapterStrategy, roleStrategy } from './text-strategies.mjs';
@@ -496,6 +497,7 @@ function createWorkspace({
     handle('polishNovelChapter', polishNovelChapter);
     registerRoulette(handle, { store, modelRequest, savePng: saveRolePng, sanitizeFilename });
     registerWerewolf(handle, { store, modelRequest });
+    registerUndercover(handle, { store, modelRequest });
     registerBattle(handle, { store, modelRequest, notify });
     handle('ttsSpeak', async (inputText, voiceOverride) => {
       if (!ttsRequest) throw new Error('当前平台暂不支持 API 语音合成');

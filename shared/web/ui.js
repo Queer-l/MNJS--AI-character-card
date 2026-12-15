@@ -280,6 +280,12 @@ const werewolfUI = createWerewolfUI({
   repaint: resetScroll => { if (page === 'werewolf') render({ resetScroll }); }
 });
 
+const undercoverUI = createUndercoverUI({
+  view, call, escape, flash, portrait, pageLayout,
+  cards: () => data.roles, profileFor: card => activeProfile(card?.profileId),
+  repaint: resetScroll => { if (page === 'undercover') render({ resetScroll }); }
+});
+
 const rouletteUI = createRouletteUI({
   view, call, escape, flash, openDialog, editor, refresh, pageLayout,
   canGenerate: () => Boolean(activeProfile()),
@@ -317,7 +323,7 @@ function render({ resetScroll = false } = {}) {
   const chapterScroll = view.querySelector('.chapter-content')?.scrollTop ?? 0;
   const active = activeProfile();
   statusButton.innerHTML = `<span class="signal ${active ? 'connected' : ''}"></span><span><strong>${escape(active?.name ?? '未设全局模型')}</strong><small>${active ? '全局模型配置' : '点击前往设置配置模型'}</small></span><span class="arrow">›</span>`;
-  const navPage = { role: 'roles', shelf: 'plaza', novel: 'plaza', roulette: 'plaza', werewolf: 'plaza', battle: 'plaza' }[page] ?? page;
+  const navPage = { role: 'roles', shelf: 'plaza', novel: 'plaza', roulette: 'plaza', werewolf: 'plaza', undercover: 'plaza', battle: 'plaza' }[page] ?? page;
   for (const button of document.querySelectorAll('.nav-item')) {
     if (button.dataset.page === navPage) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
@@ -325,9 +331,10 @@ function render({ resetScroll = false } = {}) {
   view.dataset.view = page;
   view.innerHTML = ({ roles: rolesPage, role: rolePage, recent: recentPage, chat: chatPage,
     shelf: shelfPage, novel: novelPage, plaza: plazaPage, roulette: rouletteUI.render,
-    battle: battleUI.render, werewolf: werewolfUI.render, mine: minePage })[page]();
+    battle: battleUI.render, werewolf: werewolfUI.render, undercover: undercoverUI.render, mine: minePage })[page]();
   if (page === 'battle') battleUI.mount();
   if (page === 'werewolf') werewolfUI.mount();
+  if (page === 'undercover') undercoverUI.mount();
   if (page === 'roulette') rouletteUI.mount();
   if (pageScroll) view.querySelector('.page-content').scrollTop = pageScroll;
   const profileList = view.querySelector('.profile-list');
@@ -568,6 +575,7 @@ function plazaPage() {
     { page: 'shelf', label: '书架', icon: 'M3 4h4v16H3zM7 6h4v14H7zM13 5l4-1 4 15-4 1zM3 8h4m0 8h4' },
     { page: 'battle', label: '角色卡对战', icon: 'M3 3l5 1 12 15m-5 1 6-6M21 3l-5 1-4 5m-3 4-5 6m-1-5 6 6' },
     { action: 'werewolf-open', label: '狼人杀', icon: 'M3 3l6 4h6l6-4-2 10-7 8-7-8zM7 11l2 1m8-1-2 1m-4 4h2l-1 1z' },
+    { action: 'undercover-open', label: '谁是卧底', icon: 'M2 11h20M5 11l3-8 4 2 4-2 3 8M3 15a4 4 0 1 0 8 0zM13 15a4 4 0 1 0 8 0zM11 16h2' },
     { action: 'roulette-open', label: '随机转生', icon: 'M12 6a8 8 0 1 0 8 8 8 8 0 0 0-8-8Zm0 8 7-4m-7 4v8m0-8-7-4m5-8 2 3 2-3' }
   ];
   return pageLayout('<h1>应用广场</h1>',
@@ -1554,6 +1562,10 @@ const actions = {
     updateRoleBubblePreview(form);
   },
   'role-import': importRoleDialog,
+  'undercover-open': async () => {
+    await undercoverUI.load();
+    go('undercover');
+  },
   'werewolf-open': async () => {
     await werewolfUI.load();
     go('werewolf');
@@ -2050,7 +2062,7 @@ window.backInWorkspace = () => {
     go(data.roles.some(role => role.id === roleId) ? 'role' : 'recent');
   } else if (page === 'novel') {
     go('shelf');
-  } else if (page === 'shelf' || page === 'werewolf' || page === 'battle') {
+  } else if (page === 'shelf' || page === 'werewolf' || page === 'undercover' || page === 'battle') {
     go('plaza');
   } else if (page !== 'roles') {
     go('roles');

@@ -244,7 +244,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
 
   function snapshot() {
     const { ttsSecret, ...generalPublic } = data.general;
-    const { roulette, werewolf, ...workspace } = data;
+    const { roulette, werewolf, undercover, ...workspace } = data;
     return {
       ...workspace,
       general: { ...generalPublic, hasTtsKey: Boolean(ttsSecret) },
@@ -558,7 +558,10 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       return [...map.values()];
     };
     update(next => {
-      if (mode === 'replace') delete next.werewolf;
+      if (mode === 'replace') {
+        delete next.werewolf;
+        delete next.undercover;
+      }
       if (Array.isArray(backup.roles)) {
         const validIds = new Set(next.profiles.map(profile => profile.id));
         next.roles = mergeById(next.roles, backup.roles);
@@ -653,7 +656,8 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
 
   return {
     snapshot, update, getProfile, saveProfile, requestProfile, saveGeneral, saveAppTheme, saveWelcomeState, saveReaderSettings, requestTtsConfig,
-    getRoulette: () => data.roulette, getWerewolf: () => data.werewolf, roleProfileId, newId: randomUUID,
+    getRoulette: () => data.roulette, getWerewolf: () => data.werewolf,
+    getUndercover: () => data.undercover, roleProfileId, newId: randomUUID,
     savePersona, deletePersona, activatePersona,
     saveContext, getRole, saveRole, deleteRole, newSession, getSession, branchSession, editSession,
     getBook, addBook, editBook, deleteBook, setListingFlag, saveSessionDetails,
