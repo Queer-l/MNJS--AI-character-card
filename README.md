@@ -1,80 +1,127 @@
-# MNJS（模拟角色）
+<p align="center">
+  <img src="shared/web/mnjs-icon.png" width="88" height="88" alt="MNJS 应用图标">
+</p>
 
-MNJS 是一款本地优先、开源免费的跨端 AI 角色对话与小说创作工作台，支持 Windows（Electron 解压即用，无需 Java）与 Android（WebView + 原生桥接）双端本地运行。使用前需在应用内自行配置模型服务。
+<h1 align="center">MNJS · 模拟角色</h1>
 
-## 下载与安装
+<p align="center">
+  创建角色，和他们对话，把故事整理成可以带走的电子书。
+</p>
 
-- **Windows x64**：解压 ZIP 后直接运行 `MNJS.exe`，内置 Node.js 原生 `fetch` 请求模型，**开箱即用、无需安装 Java**。[下载 Windows 便携包](https://github.com/Queer-l/MNJS--AI-character-card/releases/latest/download/MNJS-windows-x64.zip)
-- **Android 12 或更新版本**：下载并安装 APK，设备需使用新版 Android System WebView。[下载 Android APK](https://github.com/Queer-l/MNJS--AI-character-card/releases/latest/download/MNJS-android.apk)
+<p align="center">
+  <a href="https://github.com/Queer-l/MNJS--AI-character-card/releases/latest/download/MNJS-windows-x64.zip"><strong>下载 Windows 版</strong></a> ·
+  <a href="https://github.com/Queer-l/MNJS--AI-character-card/releases/latest/download/MNJS-android.apk"><strong>下载 Android 版</strong></a> ·
+  <a href="https://github.com/Queer-l/MNJS--AI-character-card/releases">版本记录</a> ·
+  <a href="https://github.com/Queer-l/MNJS--AI-character-card/tree/main/cards/characters">浏览角色卡</a>
+</p>
 
-历史版本见 [GitHub Releases](https://github.com/Queer-l/MNJS--AI-character-card/releases)。
+MNJS 是一款本地优先的 AI 角色对话与小说创作工具。角色卡、会话和书架保存在设备上。使用 AI 对话需要自行配置模型服务，也可以先离线阅读教程、编辑角色卡或玩一局「谁是卧底」。
 
-## 核心功能
+## 安装与首次对话
 
-- **角色卡对战**
-  - 在「应用广场 → 角色卡对战」搜索并选择双方角色。模型可根据角色设定生成属性和四个技能，未配置模型或生成失败时可使用本地预设。
-  - 对局在本地按速度顺序结算，支持技能冷却、护盾、吸血和可跳过的出招动画。Android 进入对局时自动横屏，离开时恢复原方向设置。
-  - 使用模型开局时，双方名称、简介、标签与设定会发给我方角色所用的模型。格式异常时先在本机校正，仍不符合要求时最多追加一次模型修复，可能产生额外费用。
+| 平台 | 安装方式 |
+| --- | --- |
+| Windows x64 | 完整解压 ZIP，打开 `MNJS` 文件夹，运行 `MNJS.exe`。无需安装 Java。 |
+| Android 12 及以上 | 下载并安装 APK，保持 Android System WebView 为较新版本。 |
 
-- **谁是卧底**
-  - 从应用广场进入六人局，搜索邀请最多 5 张角色卡，空位由系统补齐。5 名平民同词，1 名卧底拿相关词。每轮描述词语、投票淘汰，卧底留到最后 3 人即获胜。平票由非候选人加投一次，仍平票或全员平票则抽签。
-  - 默认离线，支持出局观战和上次对局续玩。开启 AI 后，每次发言和投票按角色独立请求，发送各自的词、部分角色设定、座位和公开记录。模型格式异常时最多追加一次修复，仍不可用时由本机补齐。
+1. **连接模型**　进入「设置 → 模型配置」，选择接口格式，填写服务地址、模型名称和 API Key。点击「测试连接」，通过后点击「启用」。
+2. **添加角色**　打开「应用广场」，选择「创建角色卡」或「导入角色卡」。支持 PNG 和 JSON 文件。
+3. **开始对话**　在「角色卡」中打开角色，点击「开始对话」。如果想设定自己的身份，可以先在「设置 → 用户人设」中创建人设。
 
-- **多协议模型接入与流式输出**
-  - 支持 OpenAI 兼容（`/chat/completions`）、OpenAI Responses（`/responses`）、Anthropic（`/messages`）三种协议，内置连接测试与结构化输出自动降级（`json_schema` → `json_object` → 纯文本）。
-  - 支持实时流式打字机回复，并在「设置 → 外观与通用 → 编辑通用设置」中开放 `Temperature`、`Top-P`、`最大输出 Token` 与回复字数限制。
-- **混合上下文记忆与对话控制**
-  - 每段会话维护独立的「短期总结」「长期总结」与「前置提示词」，支持配置「保留最近 N 轮原文（默认 4 轮）+ 总结」混合上下文。
-  - 对话页提供右侧可折叠「实时记忆与设定」抽屉；支持轻量 Markdown 戏剧排版、编辑用户消息重试、长按/右键重新生成、多回复候选切换与分出新对话。
-- **角色卡创作与 SillyTavern V2 兼容**
-  - 3:4 全出血海报式角色卡画廊，支持搜索、标签胶囊筛选、收藏与置顶。
-  - 启用模型后可使用「AI 随机抽卡」与「AI 补全」（内置 JSON 自动修复与手动重试）。
-  - 支持单张 **PNG 角色卡（Character Card V2 `chara` 元数据）** 与 JSON 角色卡一键导入导出。
-  - 内置 **8 款全年龄段黑发角色头像**与 **6 款风格聊天背景**，并支持为每张角色卡单独配置 **6 种气泡样式 + 自定义配色**（含实时预览）。
-- **角色扮演进阶与沉浸体验**
-  - **用户人设（Persona）**：在「设置 → 用户人设」维护多套「我是谁」设定，开新对话一键带入。
-  - **世界书（Lorebook）**：为角色添加关键词触发词条，仅在对话命中关键词时动态注入设定。
-  - **多开场白**：支持为同一角色设置多条不同剧情线的备用开场白。
-  - **背景音乐（BGM）**：内置 3 首无缝循环默认配乐（雾港星夜 / 暖光钢琴 / 雨夜书房），桌面端支持上传自定义 MP3/WAV/OGG/M4A/FLAC 背景音乐并在对话页调节音量。
-  - **语音朗读（TTS）**：支持免配置系统语音与 OpenAI 兼容 `/audio/speech` 接口，角色可绑定专属音色。
-- **书架与小说创作**
-  - 对话页一键「导出小说」到「书架」，支持从原对话续更、记录阅读进度条、修改章名与 **AI 润色本章**。
-  - 阅读器支持字号、行距、深色/护眼/纸张主题、无衬线/衬线体切换与章内搜索，支持导出 **TXT / Markdown / EPUB 3**。
-- **全局多主题与数据维护**
-  - 在「设置 → 外观与通用」支持一键切换 **森野深绿 / 暗夜微光 / 暖纸浅色** 三套全局主题。
-  - 在「设置 → 数据与维护」支持工作区备份导入导出（含关联图片，不含加密 API Key）以及一键清理未使用的冗余图片与音频。
+> **首次打开时，角色列表为空是正常的。** 安装包不包含仓库中的 [角色卡目录](https://github.com/Queer-l/MNJS--AI-character-card/tree/main/cards/characters)。选择一张 PNG，点击 GitHub 的 **Download raw file** 下载原文件，再导入 MNJS。截图或重新压缩图片可能丢失角色设定。
 
-## 快速开始
+## 从角色卡到一本书
 
-1. 打开左侧栏 **「设置 → 模型配置」**，选择接口格式，填写供应商地址、模型名称与 API Key。
-2. 点击 **「测试连接」**，验证通过后点击 **「启用」**。
-3. 公开发布包首次启动时角色列表为空。前往 **「角色卡」** 创建或导入 PNG/JSON 角色卡，点击 **「开始对话」** 即可体验。
+### 01　设定角色与世界
 
-## 本机数据与隐私
+- 导入或导出 SillyTavern Character Card V2 角色卡。PNG 的 `chara` 元数据保存角色设定。角色多了，可以用标签、搜索、收藏和置顶整理。
+- 用「AI 随机抽卡」生成角色，或用「AI 补全」完善已有设定。为同一角色写下不同开场白，用世界书关键词触发相关背景。
+- 为角色分别设置聊天背景、气泡样式、文字颜色、背景音乐和朗读音色。桌面端还可以导入自己的音乐。
 
-- 所有角色卡、会话、书架、人设、草稿与配置均保存在本机应用数据目录：`workspace.json` 存储工作区数据，`role-images/` 存储角色图片，`role-audio/` 存储自定义背景音乐。
-- API Key 在 Windows 上由 Electron `safeStorage` 加密，在 Android 上由 Android Keystore（AES-GCM）加密。换设备迁移时请重新填写 API Key。
-- Git 会忽略本机的 `desktop/role-packs/`、`android/starter-roles.json`、`role-images/`、`role-audio/`、`workspace.json` 及其备份。
+### 02　调整剧情与记忆
 
-## 项目目录结构
+每段会话都有独立的前置提示词、短期总结和长期总结。默认保留最近 **4 轮原文**，结合总结提供上下文。展开「实时记忆与设定」即可查看和调整。
 
-```text
-├── shared/
-│   ├── core/          # 双端共享核心逻辑：store.mjs、workspace.mjs、formats.mjs（PNG V2 / EPUB）
-│   ├── web/           # 双端共享界面与内置资源：index.html、style.css、ui.js、bgm/、presets/
-│   └── java/          # Android 与独立引擎共用的 Java 模型协议：ModelProtocol.java、Json.java
-├── desktop/           # Windows Electron 桌面端壳、原生 fetch 模型客户端与打包脚本
-└── android/           # Android WebView 壳、NativeBridge 原生桥接与无 Gradle 构建脚本
+想试试另一种剧情走向时，长按或右键点击消息，可以编辑后重试、重新生成或切换候选回复。想保留原来的故事线，可以分出新对话。
+
+### 03　整理章节与导出
+
+在对话页点击「导出小说」，到「应用广场 → 书架」打开作品。可以从原对话续更、修改章名、用 AI 润色本章，最后导出 **TXT、Markdown 或 EPUB 3**。
+
+阅读器会记住进度，支持章内搜索、字体、字号、行距和阅读主题。第一次使用时，可以先读书架里的《MNJS 使用教程手册》。
+
+## 应用广场
+
+| 分类 | 应用入口 |
+| --- | --- |
+| 创作工具 | 创建角色卡 · 导入角色卡 · 导出角色卡 |
+| 阅读空间 | 书架 |
+| 娱乐游戏 | 角色卡对战 · 狼人杀 · 谁是卧底 · 随机转生 |
+
+`main` 分支支持按应用名或分类即时搜索，也可以先选分类再搜索。**v0.4.8** 已包含以上八个入口，仍使用原来的平铺布局。
+
+<details>
+<summary>角色卡对战和谁是卧底怎么玩？</summary>
+
+**角色卡对战**　搜索并选择双方角色，使用本地预设或让模型生成属性和四个技能。对局在本地按速度顺序结算，支持技能冷却、护盾、吸血和跳过动画。Android 进入对局时自动横屏，离开后恢复原方向。
+
+**谁是卧底**　六人局默认离线，可邀请最多五张角色卡，空位由系统补齐。五名平民拿到相同的词，一名卧底拿到相关词。每轮描述、投票、淘汰，卧底留到最后三人即获胜。平票时由非候选人加投一次，仍平票或全员平票则抽签。支持出局观战和续玩。
+
+</details>
+
+## 模型与数据
+
+| 接口格式 | 请求路径 |
+| --- | --- |
+| OpenAI 兼容 | `/chat/completions` |
+| OpenAI Responses | `/responses` |
+| Anthropic | `/messages` |
+
+支持流式回复。在「设置 → 外观与通用 → 编辑通用设置」中可调整 Temperature、Top-P、最大输出 Token 和回复字数。朗读可以使用系统语音，也可配置兼容 OpenAI 的 `/audio/speech` 服务。
+
+**哪些内容会发送给模型？** 使用在线服务时，相关输入会发送给你配置的服务商。对话请求可能包含角色设定、人设、命中的世界书词条、近期消息和总结。使用在线朗读时，朗读文本会发送给语音服务商。
+
+- 对战使用 AI 生成属性时，双方名称、简介、标签和设定会发给我方角色使用的模型。
+- 谁是卧底开启 AI 后，每位角色独立请求发言和投票，内容包括该角色的词、部分设定、座位和公开记录。
+- 这两种玩法遇到模型返回格式异常时，每次生成最多追加一次修复请求，可能产生额外费用。
+
+**如何换设备？** 在「设置 → 数据与维护」导出工作区备份，在新设备上导入。备份包含关联图片，请妥善保管。API Key 不随备份迁移，需要重新填写。
+
+<details>
+<summary>本机存储位置与密钥保护</summary>
+
+应用数据目录中的 `workspace.json` 保存工作区，`role-images/` 保存角色图片，`role-audio/` 保存自定义背景音乐。Windows 使用 Electron `safeStorage` 加密 API Key，Android 使用 Android Keystore 和 AES-GCM。
+
+</details>
+
+## 开发与构建
+
+[Windows 开发说明](desktop/README.md) · [Android 开发说明](android/README.md) · [发布工作流](.github/workflows/release.yml)
+
+| 目录 | 内容 |
+| --- | --- |
+| [shared/core](shared/core/) | 双端共用的工作区、角色卡格式、电子书导出与游戏逻辑 |
+| [shared/web](shared/web/) | 共享界面、主题、背景音乐和预设资源 |
+| [shared/java](shared/java/) | Java 模型协议与 JSON 处理 |
+| [desktop](desktop/) | Electron 桌面端、模型客户端和 Windows 打包脚本 |
+| [android](android/) | WebView、原生桥接和 Android 构建脚本 |
+| [cards](https://github.com/Queer-l/MNJS--AI-character-card/tree/main/cards) | 单独分发的角色卡，随 Git 克隆获取，排除在应用安装包和 `git archive` 之外 |
+
+使用与发布工作流一致的 Node.js 24，在仓库根目录运行以下命令。
+
+```sh
+npm ci --prefix desktop
+npm --prefix desktop run check
+node --test "shared/tests/*.test.mjs"
+npm --prefix desktop start
 ```
 
-## 从源码运行与构建
-
-- Windows 端使用 Electron，运行与打包命令见 [Windows 说明](desktop/README.md)。
-- Android 端使用 WebView 和原生桥接，SDK 要求与构建命令见 [Android 说明](android/README.md)。
-
-## 通过 GitHub Actions 发布
+<details>
+<summary>维护者指南 · 通过 GitHub Actions 发布正式版</summary>
 
 1. 同步更新桌面端两个 package 文件的版本、Android 的 `versionName` 和递增的 `versionCode`。提交后为该提交创建 `vX.Y.Z` 标签。
 2. 从同一提交在本机签名构建 Android 包，在 GitHub Releases 中为该标签保存草稿并附上 `MNJS-android.apk`。请勿提交签名密钥。
 3. 推送标签后，`MNJS release` 自动测试、打包 Windows 版，校验 APK 的签名、应用 ID 和版本，更新 Windows ZIP 与 `SHA256SUMS.txt`。三个附件验证通过后发布为最新正式版。
 4. 如果先推送标签，工作流会将 Windows 包保存到草稿。补齐 APK 后，在 [Actions](https://github.com/Queer-l/MNJS--AI-character-card/actions/workflows/release.yml) 从 `main` 手动运行，输入同一标签并勾选发布。未勾选时仅更新草稿。重跑不会修改已经公开的版本。
+
+</details>
