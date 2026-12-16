@@ -60,6 +60,8 @@ MNJS 是一款本地优先的 AI 角色对话与小说创作工具。角色卡�
 
 `main` 分支支持按应用名或分类即时搜索，也可以先选分类再搜索。**v0.4.8** 已包含以上八个入口，仍使用原来的平铺布局。
 
+社区插件在 GitHub 仓库单独分发。使用支持插件的 MNJS 版本，从仓库下载对应平台的 JSON 文件，再进入「应用广场 → 插件管理」导入。 [社区插件与开发指南](extensions/README.md)
+
 <details>
 <summary>角色卡对战和谁是卧底怎么玩？</summary>
 
@@ -105,6 +107,7 @@ MNJS 是一款本地优先的 AI 角色对话与小说创作工具。角色卡�
 | [shared/java](shared/java/) | Java 模型协议与 JSON 处理 |
 | [desktop](desktop/) | Electron 桌面端、模型客户端和 Windows 打包脚本 |
 | [android](android/) | WebView、原生桥接和 Android 构建脚本 |
+| [extensions](extensions/) | 社区插件包与开发指南，随 Git 克隆获取，排除在应用安装包和 `git archive` 之外 |
 | [cards](https://github.com/Queer-l/MNJS--AI-character-card/tree/main/cards) | 单独分发的角色卡，随 Git 克隆获取，排除在应用安装包和 `git archive` 之外 |
 
 使用与发布工作流一致的 Node.js 24，在仓库根目录运行以下命令。
