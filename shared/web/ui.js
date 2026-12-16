@@ -296,6 +296,7 @@ function registerPluginPage(id, createUI, usesLandscape) {
 registerPluginPage('battle', repaint => createBattleUI({ ...cardGameContext, repaint }), ui => ui.inGame());
 registerPluginPage('werewolf', repaint => createWerewolfUI({ ...cardGameContext, repaint }));
 registerPluginPage('undercover', repaint => createUndercoverUI({ ...cardGameContext, repaint }));
+registerPluginPage('moments', repaint => createMomentsUI({ ...cardGameContext, repaint }));
 registerPluginPage('roulette', repaint => createRouletteUI({
   ...appContext, openDialog, editor, refresh, repaint,
   canGenerate: () => Boolean(activeProfile()),

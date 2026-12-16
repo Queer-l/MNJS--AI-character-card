@@ -67,13 +67,13 @@ test('不兼容的包和工作区备份不能写入插件库', () => {
   assert.deepEqual(actions.listPlugins(), []);
 });
 
-test('两端各能从官方清单打开四个玩法，导入文件不能获得官方页面权限', () => {
+test('两端各能从官方清单打开五个插件，导入文件不能获得官方页面权限', () => {
   const manifests = platform => {
     const directory = new URL(`../web/plugins/${platform}/`, import.meta.url);
     return readdirSync(directory).map(name => JSON.parse(readFileSync(new URL(name, directory), 'utf8')));
   };
   const bundled = [...manifests('pc'), ...manifests('android')];
-  const expected = ['battle', 'werewolf', 'undercover', 'roulette'];
+  const expected = ['battle', 'werewolf', 'undercover', 'roulette', 'moments'];
   for (const platform of ['pc', 'android']) {
     const { actions, launched } = workspace(platform, { read: () => null, write() {} }, bundled);
     const plugins = actions.listPlugins();

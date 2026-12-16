@@ -8,6 +8,7 @@ import { endpoint, field, latestMemory } from './store.mjs';
 import { createMemoryManager, historyWindow } from './memory.mjs';
 import { registerRoulette } from './roulette.mjs';
 import { registerPlugins } from './plugins.mjs';
+import { registerMoments } from './moments.mjs';
 import { registerWerewolf } from './werewolf.mjs';
 import { registerUndercover } from './undercover.mjs';
 import { registerBattle } from './battle.mjs';
@@ -516,6 +517,7 @@ function createWorkspace({
     if (plugins) registerPlugins(handle, { store, ...plugins });
     registerWerewolf(handle, { store, modelRequest });
     registerUndercover(handle, { store, modelRequest });
+    registerMoments(handle, { store, modelRequest });
     registerBattle(handle, { store, modelRequest, notify });
     handle('ttsSpeak', async (inputText, voiceOverride) => {
       if (!ttsRequest) throw new Error('当前平台暂不支持 API 语音合成');

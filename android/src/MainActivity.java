@@ -80,7 +80,8 @@ public final class MainActivity extends Activity {
                             case "/style.css", "/mobile.css" -> "text/css";
                             case "/launch.js", "/ui.js", "/platform.mjs", "/plugins/games/roulette-tree.js",
                                  "/plugins/games/roulette-ui.js", "/plugins/games/werewolf-ui.js",
-                                 "/plugins/games/battle-ui.js", "/plugins/games/undercover-ui.js" -> "text/javascript";
+                                 "/plugins/games/battle-ui.js", "/plugins/games/undercover-ui.js",
+                                 "/plugins/games/moments-ui.js" -> "text/javascript";
                             case "/mnjs-icon.svg" -> "image/svg+xml";
                             // Only serve flat, bundled ES modules from the shared core directory.
                             default -> path.matches("/core/[a-z0-9-]+\\.mjs") ? "text/javascript" : null;

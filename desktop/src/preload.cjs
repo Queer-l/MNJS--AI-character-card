@@ -14,6 +14,7 @@ const actions = [
   'setListingFlag', 'saveSessionDetails',
   'loadWerewolf', 'startWerewolf', 'playWerewolf',
   'loadUndercover', 'startUndercover', 'playUndercover',
+  'generateMoments',
   'startBattle', 'playBattle',
   'loadRoulette', 'openRoulette', 'saveRouletteTemplate', 'selectRouletteTemplate',
   'previewRouletteTemplate', 'exportRouletteJson', 'exportRoulettePng',

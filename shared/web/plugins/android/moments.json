@@ -1,0 +1,12 @@
+{
+  "format": "mnjs-plugin",
+  "apiVersion": 1,
+  "platform": "android",
+  "id": "mnjs.moments",
+  "version": "1.0.0",
+  "order": 4,
+  "page": "moments",
+  "name": "次元朋友圈",
+  "description": "随机选取最多 5 张角色卡，将部分设定发送给全局模型，生成 20 条今日动态。",
+  "image": "plugins/images/moments.png"
+}

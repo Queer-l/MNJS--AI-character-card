@@ -765,6 +765,84 @@ body { transition: grid-template-columns .2s ease; }
 .plaza-tool-icon img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .plugin-heading { display: flex; align-items: center; gap: 12px; overflow-wrap: anywhere; }
 .plugin-heading h2, .plugin-heading p { margin: 0; }
+/* 次元朋友圈 */
+main[data-view="moments"] { padding-top: 20px; --page-bottom: 22px; --page-gutter: clamp(16px, 2.8vw, 44px); }
+:root[data-app-theme="emerald"] main[data-view="moments"] {
+  --panel: #202522; --line: #353d35; --accent: #d4eea2; --accent-hover: #e2ffac;
+  background: #171b19; color: #efece4;
+}
+.page-header.moments-header, .moments { width: 100%; max-width: 1152px; margin: 0 auto; }
+.page-header.moments-header { margin-bottom: 18px; }
+.moments-header time { font-size: .96rem; }
+.moments { display: grid; grid-template-columns: 34.38% minmax(0, 1fr); gap: clamp(16px, 2vw, 30px); }
+.moments-cover, .moments-feed { border-radius: 24px; overflow: hidden; }
+.moments-cover {
+  display: flex; flex-direction: column; justify-content: space-between; min-height: 650px;
+  padding: 40px clamp(16px, 2.3vw, 34px) 30px; color: #d3e5d5; font-size: 1.07rem; letter-spacing: 1px;
+  background: #21382e url("plugins/images/moments-cover.png") center / cover;
+}
+.moments-cover h1 { color: #f4fae9; font-size: clamp(26px, 2.7vw, 39px); letter-spacing: 2px; margin: 0 0 5px; }
+.moments-info { letter-spacing: 0; color: #eef5e7; font-size: 1rem; }
+.moments-friends, .moments-row, .moments-progress, .moments-feed button { display: flex; align-items: center; gap: 8px; }
+.moments-row { justify-content: space-between; flex-wrap: wrap; }
+.moments-friends { margin-bottom: 24px; gap: 0; flex-wrap: wrap; row-gap: 6px; }
+.moments-friends > span:last-child { margin-left: 16px; }
+.moments .portrait { border-radius: 50%; width: 56px; height: 56px; }
+.moments .portrait-image { object-position: center 22%; }
+.moments-friends .portrait {
+  width: clamp(31px, 2.9vw, 42px); height: auto; aspect-ratio: 1; margin-right: -5px;
+  box-shadow: 0 0 0 2px #20382f; font-size: 14px;
+}
+.moments-progress { margin: 12px 0; }
+.moments-progress i { flex: 1; height: 5px; border-radius: 8px; background: #ffffff29; }
+.moments-progress .seen { background: #d4eea2; }
+.moments-hint { font-size: .93rem; color: #c3d4c7; }
+.moments-feed {
+  display: flex; flex-direction: column; padding: 0 clamp(18px, 2.25vw, 32px);
+  background: var(--panel); border: 1px solid var(--line); overflow-wrap: anywhere;
+}
+.moments-feed > .moments-row { min-height: 82px; }
+.moments-feed h2 { font-size: 1.6rem; margin: 0; }
+.moments-feed button { border-radius: 24px; padding: 9px 20px; font-size: 1.1rem; }
+.moments-feed article { display: flex; flex: 1 0 auto; gap: 18px; padding: 17px 0; border-top: 1px solid var(--line); }
+.moments-feed article > div { flex: 1; min-width: 0; }
+.moments-feed strong { font-size: 1.2rem; color: var(--accent); }
+.moments-feed time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.moments-feed article p { font-size: 1.14rem; line-height: 1.75; margin: 7px 0 0; white-space: pre-line; }
+.moments-feed > p { margin: 10px 0 20px; }
+.moments-feed [role="alert"] { color: var(--danger); }
+@media (max-width: 1060px) {
+  .moments { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .moments-cover, .moments-feed { border-radius: 18px; }
+  .moments-cover {
+    padding: 15px 20px; min-height: 210px; gap: 18px; font-size: .9rem;
+    background-image: linear-gradient(90deg, #112722cd, transparent 75%),
+      linear-gradient(0deg, #142a24 0%, transparent 58%), url("plugins/images/moments-cover.png");
+    background-position: center 42%;
+  }
+  .moments-cover h1 { margin: 0; }
+  .moments-info, .moments-hint { font-size: .87rem; }
+  .moments-friends { margin-bottom: 10px; }
+  .moments-friends .portrait { width: 28px; }
+  .moments-progress { margin: 6px 0; }
+  .moments-progress i { height: 3px; }
+  .moments-feed { padding: 0 16px; }
+  .moments-feed > .moments-row { min-height: 62px; }
+  .moments-feed h2 { font-size: 1.3rem; }
+  .moments-feed button { font-size: 1rem; padding: 6px 14px; gap: 5px; }
+  .moments-feed article { gap: 12px; padding: 16px 0; }
+  .moments-feed .portrait { width: 42px; height: 42px; }
+  .moments-feed article p { font-size: 1rem; margin-top: 4px; }
+  .moments-feed strong { font-size: 1.07rem; }
+  .moments-feed time { font-size: .92rem; }
+}
+@media (max-width: 640px) {
+  main[data-view="moments"] { padding-top: 9px; --page-gutter: 12px; }
+  .page-header.moments-header { padding-left: 46px; margin-bottom: 10px; gap: 4px; }
+  .moments-header button { padding: 8px; }
+  .moments-header time { font-size: .85rem; }
+}
+
 main[data-view="embedded-plugin"] > .page-content { display: flex; }
 #embedded-plugin { flex: 1; min-height: 360px; width: 100%; border: 0; border-radius: 12px; }
 .plugin-role-list { max-height: min(46dvh, 380px); overflow: auto; margin-top: 8px; }

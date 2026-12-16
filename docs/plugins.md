@@ -2,7 +2,9 @@
 
 ## 官方预装插件
 
-角色卡对战、狼人杀、谁是卧底和随机转生随 Windows 和 Android 安装包提供。Windows 清单位于 [pc](../shared/web/plugins/pc)，Android 清单位于 [android](../shared/web/plugins/android)，页面实现共用 [games](../shared/web/plugins/games)。官方插件从广场打开，沿用工作区已有的角色、模型和玩法存档。官方清单由宿主随安装包加载，保留 `mnjs.` ID 前缀。
+角色卡对战、狼人杀、谁是卧底、随机转生和次元朋友圈随 Windows 和 Android 安装包提供。Windows 清单位于 [pc](../shared/web/plugins/pc)，Android 清单位于 [android](../shared/web/plugins/android)，页面实现共用 [games](../shared/web/plugins/games)。官方插件从广场打开，沿用工作区已有的角色、模型和玩法存档。官方清单由宿主随安装包加载，保留 `mnjs.` ID 前缀。
+
+次元朋友圈通过宿主的 `generateMoments` 读取当前角色库并调用全局模型。每轮返回 20 条按时间倒序排列的动态，界面在内存中每次展示 5 条，浏览同一轮时不再请求模型。退出应用后不保留动态。
 
 在「插件管理」选择「卸载」可移除官方插件的入口。卸载仅作用于当前设备上的当前平台，重启后仍然有效，已有玩法存档会保留。
 
