@@ -9,9 +9,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createStore } = require('./store.cjs');
 const { field } = require('../../shared/core/store.mjs');
+const { registerBallArena } = require('../../shared/core/ball-arena.mjs');
 const { createWorkspace } = require('../../shared/core/workspace.mjs');
 const { importBundledRoles } = require('./role-pack.cjs');
 const { modelRequest, ttsRequest } = require('./model-client.cjs');
+const { embedPlugin, isEmbeddedPluginURL, openPluginWindow, serveEmbeddedPlugin } = require('./plugins.cjs');
 
 let window;
 let workspace;
@@ -23,7 +25,8 @@ let audioDirectory;
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'role-image', privileges: { standard: true, secure: true } },
-  { scheme: 'role-audio', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }
+  { scheme: 'role-audio', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } },
+  { scheme: 'mnjs-plugin', privileges: { standard: true, secure: true } }
 ]);
 
 /**
@@ -82,6 +85,26 @@ function readImageBytes(key) {
   if (!fs.existsSync(target)) return null;
   const buf = fs.readFileSync(target);
   return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+}
+
+function ballArenaPortrait(role) {
+  const key = role.cover?.key;
+  if (typeof key !== 'string') return null;
+  try {
+    if (/^preset:avatars\/[a-z-]+\.svg$/.test(key)) {
+      const image = fs.readFileSync(path.join(webDirectory, 'presets', key.slice(7)));
+      return 'data:image/svg+xml;base64,' + image.toString('base64');
+    }
+    const bytes = readImageBytes(key);
+    if (!bytes) return null;
+    const image = nativeImage.createFromBuffer(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+    if (image.isEmpty()) return null;
+    const { width, height } = image.getSize();
+    const thumbnail = Math.max(width, height) <= 160 ? image : image.resize(width >= height ? { width: 160 } : { height: 160 });
+    return thumbnail.toDataURL();
+  } catch {
+    return null;
+  }
 }
 
 function writeImageBytes(key, bytes) {
@@ -270,18 +293,35 @@ if (!app.requestSingleInstanceLock()) {
     fs.mkdirSync(audioDirectory, { recursive: true });
     protocol.handle('role-image', serveRoleImage);
     protocol.handle('role-audio', serveRoleAudio);
+    protocol.handle('mnjs-plugin', serveEmbeddedPlugin);
     const store = createStore(path.join(directory, 'workspace.json'), safeStorage);
     importBundledRoles(store, assetDirectory);
+    const pluginDirectory = path.join(webDirectory, 'plugins', 'pc');
+    const bundled = fs.readdirSync(pluginDirectory).filter(name => name.endsWith('.json'))
+      .map(name => JSON.parse(fs.readFileSync(path.join(pluginDirectory, name), 'utf8')));
     workspace = createWorkspace({
       store, modelRequest, saveImage, saveAudio, saveText, saveBinary,
-      readImageBytes, writeImageBytes, cleanupUnusedImages, cleanupUnusedAudio, ttsRequest, notify
+      readImageBytes, writeImageBytes, cleanupUnusedImages, cleanupUnusedAudio, ttsRequest, notify,
+      plugins: {
+        platform: 'pc', bundled,
+        launch: plugin => plugin.id === 'ball-arena.pc'
+          ? embedPlugin(plugin)
+          : openPluginWindow(window, plugin)
+      }
     });
     workspace.register(handle);
+    registerBallArena(handle, { store, modelRequest, isEmbeddedPluginURL });
+    handle('ballArenaPortraits', (url, roleIds) => {
+      if (!isEmbeddedPluginURL(url) || !Array.isArray(roleIds) || roleIds.length < 3 || roleIds.length > 5) {
+        throw new Error('请从球球大战中选择 3 至 5 张角色卡');
+      }
+      return roleIds.map(id => ballArenaPortrait(store.getRole(id)));
+    });
     window = new BrowserWindow({
       title: 'MNJS（模拟角色）',
       icon: path.join(webDirectory, 'mnjs-icon.png'),
       width: 1220, height: 830, minWidth: 740, minHeight: 560,
-      backgroundColor: '#16191a',
+      backgroundColor: '#171b19',
       webPreferences: {
         preload: path.join(__dirname, 'preload.cjs'),
         contextIsolation: true,
@@ -291,6 +331,9 @@ if (!app.requestSingleInstanceLock()) {
     });
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     window.webContents.on('will-navigate', event => event.preventDefault());
+    window.webContents.on('will-frame-navigate', event => {
+      if (!event.isMainFrame && !isEmbeddedPluginURL(event.url)) event.preventDefault();
+    });
     return window.loadFile(path.join(webDirectory, 'index.html'));
   }).catch(() => {
     dialog.showErrorBox('启动失败', '无法读取本地工作台数据。请检查应用数据目录中的 workspace.json。');

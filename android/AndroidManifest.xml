@@ -12,5 +12,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".PluginActivity" android:exported="false" android:process=":plugins"
+            android:theme="@android:style/Theme.Material" />
     </application>
 </manifest>

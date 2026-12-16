@@ -28,7 +28,15 @@ try {
     Copy-Item -LiteralPath "$PSScriptRoot/src", "$PSScriptRoot/package.json" -Destination $application -Recurse
     $shared = Join-Path $bundle 'resources/shared'
     New-Item -ItemType Directory -Path $shared | Out-Null
-    Copy-Item -LiteralPath "$PSScriptRoot/../shared/core", "$PSScriptRoot/../shared/web" -Destination $shared -Recurse
+    Copy-Item -LiteralPath "$PSScriptRoot/../shared/core" -Destination $shared -Recurse
+    $sourceWeb = "$PSScriptRoot/../shared/web"
+    $web = Join-Path $shared 'web'
+    $plugins = Join-Path $web 'plugins'
+    New-Item -ItemType Directory -Path $plugins -Force | Out-Null
+    Get-ChildItem -LiteralPath $sourceWeb | Where-Object Name -ne 'plugins' | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination $web -Recurse
+    }
+    Copy-Item -LiteralPath "$sourceWeb/plugins/games", "$sourceWeb/plugins/pc", "$sourceWeb/plugins/images" -Destination $plugins -Recurse
 
     & tar.exe -a -cf $archive -C $stage MNJS
     if ($LASTEXITCODE -ne 0) { throw 'Windows ZIP creation failed.' }

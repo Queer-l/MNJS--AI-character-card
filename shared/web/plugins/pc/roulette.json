@@ -1,0 +1,12 @@
+{
+  "format": "mnjs-plugin",
+  "apiVersion": 1,
+  "platform": "pc",
+  "id": "mnjs.roulette",
+  "version": "1.0.0",
+  "order": 3,
+  "page": "roulette",
+  "name": "随机转生",
+  "description": "使用轮盘树展开转生故事，支持分享模板、继续模拟和加入书架。",
+  "image": "plugins/images/roulette.png"
+}

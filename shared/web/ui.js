@@ -51,8 +51,12 @@ const BUILTIN_GUIDE_ID = 'builtin-guide';
 let welcomeChecked = false;
 const fontSizeLabels = { small: '小', default: '标准', large: '大', 'extra-large': '特大' };
 const fontFamilyLabels = { default: '默认', sans: '黑体', serif: '宋体', mono: '等宽' };
-let data = { roles: [], sessions: [], profiles: [], books: [], activeId: null };
+let data = { roles: [], sessions: [], profiles: [], books: [], plugins: [], activeId: null };
+const pluginPlatformName = { android: 'Android', pc: 'Windows' }[desktop.pluginPlatform];
+const pluginPackages = new WeakMap();
+let embeddedPlugin;
 let page = 'roles';
+let navigationVersion = 0;
 let readingBook;
 let chapterIndex = 0;
 let novelSearchQuery = '';
@@ -177,8 +181,10 @@ function flash(text) {
 
 async function refresh() {
   const version = ++stateVersion;
-  const snapshot = await call('load');
-  if (version === stateVersion) data = snapshot;
+  const [snapshot, plugins] = await Promise.all([
+    call('load'), pluginPlatformName ? call('listPlugins') : []
+  ]);
+  if (version === stateVersion) data = { ...snapshot, plugins };
 }
 
 function activeProfile(profileId) {
@@ -273,37 +279,52 @@ function setSidebarCollapsed(collapsed) {
   applySidebarState();
 }
 
-const battleUI = createBattleUI({
-  view, call, escape, flash, portrait, pageLayout, cards: () => data.roles,
-  profileFor: card => activeProfile(card?.profileId),
-  repaint: () => { if (page === 'battle') render(); }
-});
+const pluginPages = new Map();
+const appContext = { view, call, escape, flash, pageLayout };
+const cardGameContext = {
+  ...appContext, portrait, cards: () => data.roles,
+  profileFor: card => activeProfile(card?.profileId)
+};
 
-const werewolfUI = createWerewolfUI({
-  view, call, escape, flash, portrait, pageLayout,
-  cards: () => data.roles, profileFor: card => activeProfile(card?.profileId),
-  repaint: resetScroll => { if (page === 'werewolf') render({ resetScroll }); }
-});
+function registerPluginPage(id, createUI, usesLandscape) {
+  const repaint = resetScroll => {
+    if (page === id) render({ resetScroll });
+  };
+  pluginPages.set(id, { ui: createUI(repaint), usesLandscape });
+}
 
-const undercoverUI = createUndercoverUI({
-  view, call, escape, flash, portrait, pageLayout,
-  cards: () => data.roles, profileFor: card => activeProfile(card?.profileId),
-  repaint: resetScroll => { if (page === 'undercover') render({ resetScroll }); }
-});
-
-const rouletteUI = createRouletteUI({
-  view, call, escape, flash, openDialog, editor, refresh, pageLayout,
+registerPluginPage('battle', repaint => createBattleUI({ ...cardGameContext, repaint }), ui => ui.inGame());
+registerPluginPage('werewolf', repaint => createWerewolfUI({ ...cardGameContext, repaint }));
+registerPluginPage('undercover', repaint => createUndercoverUI({ ...cardGameContext, repaint }));
+registerPluginPage('roulette', repaint => createRouletteUI({
+  ...appContext, openDialog, editor, refresh, repaint,
   canGenerate: () => Boolean(activeProfile()),
   hasBook: id => data.books.some(book => book.id === id),
-  openShelf: () => go('shelf'),
-  repaint: () => { if (page === 'roulette') render(); }
-});
+  openShelf: () => go('shelf')
+}));
 
 function go(next) {
+  navigationVersion++;
+  if (next !== 'embedded-plugin') embeddedPlugin = undefined;
   if (next !== 'chat') chatDrawerOpen = false;
   if (next !== 'chat' && bgmState.playing) stopBgm();
   page = next;
   render();
+}
+
+async function openPage(next) {
+  const app = pluginPages.get(next);
+  if (app?.ui.load) {
+    const version = ++navigationVersion;
+    try {
+      await app.ui.load();
+    } catch (error) {
+      if (version === navigationVersion) throw error;
+      return;
+    }
+    if (version !== navigationVersion) return;
+  }
+  go(next);
 }
 
 function pageLayout(header, content, { headerClass = '', tools = '' } = {}) {
@@ -318,30 +339,38 @@ function render({ resetScroll = false } = {}) {
   applyTypography(document.documentElement, data.general);
   document.documentElement.dataset.appTheme = data.general?.appTheme || 'emerald';
   applySidebarState();
-  const inBattle = page === 'battle' && battleUI.inGame();
-  const changedLayout = document.body.classList.contains('duel-playing') !== inBattle;
+  const app = pluginPages.get(page);
+  const landscape = Boolean(app?.usesLandscape?.(app.ui));
+  const changedLayout = document.body.classList.contains('duel-playing') !== landscape;
   if (changedLayout) {
-    document.body.classList.toggle('duel-playing', inBattle);
-    desktop.setBattleLandscape?.(inBattle);
+    document.body.classList.toggle('duel-playing', landscape);
+    desktop.setBattleLandscape?.(landscape);
   }
   const pageScroll = !changedLayout && !resetScroll && view.dataset.view === page ? view.querySelector('.page-content')?.scrollTop : 0;
   const profileScroll = view.querySelector('.profile-list')?.scrollTop ?? 0;
   const chapterScroll = view.querySelector('.chapter-content')?.scrollTop ?? 0;
   const active = activeProfile();
   statusButton.innerHTML = `<span class="signal ${active ? 'connected' : ''}"></span><span><strong>${escape(active?.name ?? '未设全局模型')}</strong><small>${active ? '全局模型配置' : '点击前往设置配置模型'}</small></span><span class="arrow">›</span>`;
-  const navPage = { role: 'roles', shelf: 'plaza', novel: 'plaza', roulette: 'plaza', werewolf: 'plaza', undercover: 'plaza', battle: 'plaza' }[page] ?? page;
+  const navPage = app ? 'plaza' : ({
+    role: 'roles', shelf: 'plaza', novel: 'plaza', plugins: 'plaza', 'embedded-plugin': 'plaza'
+  }[page] ?? page);
   for (const button of document.querySelectorAll('.nav-item')) {
     if (button.dataset.page === navPage) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   }
+  if (page === 'embedded-plugin' && embeddedPlugin.frame?.isConnected) return;
   view.dataset.view = page;
-  view.innerHTML = ({ roles: rolesPage, role: rolePage, recent: recentPage, chat: chatPage,
-    shelf: shelfPage, novel: novelPage, plaza: plazaPage, roulette: rouletteUI.render,
-    battle: battleUI.render, werewolf: werewolfUI.render, undercover: undercoverUI.render, mine: minePage })[page]();
-  if (page === 'battle') battleUI.mount();
-  if (page === 'werewolf') werewolfUI.mount();
-  if (page === 'undercover') undercoverUI.mount();
-  if (page === 'roulette') rouletteUI.mount();
+  view.innerHTML = app ? app.ui.render() : ({
+    roles: rolesPage, role: rolePage, recent: recentPage, chat: chatPage,
+    shelf: shelfPage, novel: novelPage, plaza: plazaPage, plugins: pluginsPage, mine: minePage,
+    'embedded-plugin': embeddedPluginPage
+  })[page]();
+  if (page === 'embedded-plugin') {
+    const frame = view.querySelector('#embedded-plugin');
+    embeddedPlugin.frame = frame;
+    frame.src = embeddedPlugin.url;
+  }
+  app?.ui.mount?.();
   if (pageScroll) view.querySelector('.page-content').scrollTop = pageScroll;
   const profileList = view.querySelector('.profile-list');
   if (page === 'mine' && profileList) profileList.scrollTop = profileScroll;
@@ -534,6 +563,18 @@ function setChatTools(open) {
   if (atBottom) scrollChat();
 }
 
+function memoryProgress(session) {
+  const status = data.memoryStatus?.[session.id];
+  const busy = status === 'running';
+  const failed = status === 'failed';
+  const interval = data.general?.summaryRounds ?? 4;
+  const pending = Math.max(0, Math.ceil((session.messages.length - (session.summaryCoveredMessages || 0)) / 2));
+  const label = busy ? '后台整理中…' : failed ? '整理失败，旧记忆已保留' : pending ? `待整理 ${pending} 轮` : '暂无待整理对话';
+  return `<div class="drawer-card-head"><span role="status">${label}</span>
+    <button data-action="memory-update" ${busy || !pending || generation?.id === session.id || !chatProfile(session) ? 'disabled' : ''}>${failed ? '重试' : '立即整理'}</button></div>
+    <small>${interval ? `每 ${interval} 轮自动整理` : '仅手动整理'} · 会单独调用模型</small>`;
+}
+
 function chatPage() {
   const session = data.sessions.find(item => item.id === sessionId);
   if (!session) return '';
@@ -564,7 +605,7 @@ function chatPage() {
         <div class="message-stage">${roleImage(chatBg, 'chat-background')}<div class="messages" id="messages" data-assistant-bubble="${assistantStyle}" data-user-bubble="${userStyle}" ${themeStyleAttr ? `style="${themeStyleAttr}"` : ''}>${messages.map(message => `<article class="message ${message.role === 'user' ? 'user' : 'assistant'}"><small>${message.role === 'user' ? escape(session.persona?.name || '你') : speaker}</small><div class="message-content"${message.index === undefined ? '' : ` data-message-index="${message.index}" tabindex="0" aria-haspopup="dialog"`}>${renderRichText(message.text)}</div>
         <div class="message-meta">${message.role === 'assistant' && message.index !== undefined ? `<button class="reply-speak" data-action="message-speak" data-id="${message.index}">${speakingIndex === message.index ? '停止朗读' : '朗读'}</button>` : ''}${message.variants?.length > 1 ? `<button class="reply-versions" data-action="message-versions" data-id="${message.index}" ${generation?.id === session.id ? 'disabled' : ''}>回复 ${(message.activeVariant ?? 0) + 1} / ${message.variants.length}</button>` : ''}</div></article>`).join('')}
         ${!pending && failedReply?.id === session.id ? `<details class="message assistant"><summary>格式修复失败 · 查看原始输出（未写入对话或记忆）</summary><div>${escape(failedReply.text)}</div></details>` : ''}
-        ${pending ? `<article class="message assistant" role="status"><small>${speaker}</small><div id="streaming-reply">${pending.repairing ? '正在自动修复回复格式…' : pending.streamText ? renderRichText(pending.streamText) : pending.text ? '正在生成回复和总结…' : '正在重新生成回复…'}</div></article>` : ''}</div></div>
+        ${pending ? `<article class="message assistant" role="status"><small>${speaker}</small><div id="streaming-reply">${pending.repairing ? '正在自动修复回复格式…' : pending.streamText ? renderRichText(pending.streamText) : pending.text ? '正在生成回复…' : '正在重新生成回复…'}</div></article>` : ''}</div></div>
         <form id="composer" data-id="${session.id}">
           <div class="composer-row">
             <textarea rows="1" name="message" placeholder="写下你的下一句…" aria-label="消息" maxlength="16000" ${pending?.text ? 'readonly' : ''}>${escape(pending?.text ? '' : session.draft)}</textarea>
@@ -580,15 +621,16 @@ function chatPage() {
         </form>
       </div>
       <aside id="memory-panel" class="memory-drawer" aria-label="记忆管理" ${chatDrawerOpen ? '' : 'hidden'}>
-        <div class="drawer-head"><strong>记忆管理</strong><span class="tag enabled">自动更新</span>
+        <div class="drawer-head"><strong>记忆管理</strong>
           <button data-action="drawer-toggle" aria-label="关闭记忆管理">收起</button></div>
+        <div class="drawer-card" id="memory-progress">${memoryProgress(session)}</div>
         <div class="drawer-card">
           <div class="drawer-card-head"><span>短期总结</span><button data-action="context-edit" data-id="shortSummary">编辑</button></div>
-          <p class="drawer-text">${escape(session.shortSummary || '暂无短期总结，对话后将自动生成。')}</p>
+          <p class="drawer-text" id="memory-short">${escape(session.shortSummary || '暂无短期总结')}</p>
         </div>
         <div class="drawer-card">
           <div class="drawer-card-head"><span>长期总结</span><button data-action="context-edit" data-id="longSummary">编辑</button></div>
-          <p class="drawer-text">${escape(session.longSummary || '暂无长期总结，关键人物与承诺将自动沉淀在此。')}</p>
+          <p class="drawer-text" id="memory-long">${escape(session.longSummary || '暂无长期总结')}</p>
         </div>
         <div class="drawer-card">
           <div class="drawer-card-head"><span>前置提示词</span><button data-action="context-edit" data-id="prePrompt">编辑</button></div>
@@ -600,11 +642,18 @@ function chatPage() {
         </div>` : ''}
         <div class="drawer-card">
           <div class="drawer-card-head"><span>混合上下文</span><span class="muted">最近 ${recentRounds} 轮</span></div>
-          <p class="drawer-text">${covered > 0 ? `总结已覆盖前 ${escape(covered)} 条消息` : '总结覆盖位置未确认'}</p>
+          <p class="drawer-text" id="memory-covered">总结已覆盖前 ${escape(covered)} 条消息</p>
           ${session.persona ? `<p class="drawer-text">当前人设：${escape(session.persona.name)}</p>` : ''}
         </div>
       </aside>
     </section>`;
+}
+
+function appIcon({ image, icon }) {
+  const content = image
+    ? `<img src="${escape(image)}" alt="">`
+    : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="${escape(icon)}"/></svg>`;
+  return `<span class="plaza-tool-icon" aria-hidden="true">${content}</span>`;
 }
 
 function plazaPage() {
@@ -613,20 +662,22 @@ function plazaPage() {
     { action: 'role-import', group: '创作工具', label: '导入角色卡', icon: 'M12 3v11m-4-4 4 4 4-4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4' },
     { action: 'role-export', group: '创作工具', label: '导出角色卡', icon: 'M12 14V3m-4 4 4-4 4 4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4', disabled: !data.roles.length },
     { page: 'shelf', group: '阅读空间', label: '书架', icon: 'M3 4h4v16H3zM7 6h4v14H7zM13 5l4-1 4 15-4 1zM3 8h4m0 8h4' },
-    { page: 'battle', group: '娱乐游戏', label: '角色卡对战', icon: 'M3 3l5 1 12 15m-5 1 6-6M21 3l-5 1-4 5m-3 4-5 6m-1-5 6 6' },
-    { action: 'werewolf-open', group: '娱乐游戏', label: '狼人杀', icon: 'M3 3l6 4h6l6-4-2 10-7 8-7-8zM7 11l2 1m8-1-2 1m-4 4h2l-1 1z' },
-    { action: 'undercover-open', group: '娱乐游戏', label: '谁是卧底', icon: 'M2 11h20M5 11l3-8 4 2 4-2 3 8M3 15a4 4 0 1 0 8 0zM13 15a4 4 0 1 0 8 0zM11 16h2' },
-    { action: 'roulette-open', group: '娱乐游戏', label: '随机转生', icon: 'M12 6a8 8 0 1 0 8 8 8 8 0 0 0-8-8Zm0 8 7-4m-7 4v8m0-8-7-4m5-8 2 3 2-3' }
+    ...data.plugins.map(plugin => ({
+      action: 'plugin-open', id: plugin.id,
+      group: plugin.page ? '娱乐游戏' : '第三方插件',
+      label: plugin.name, image: plugin.image
+    }))
   ];
   const groups = [...new Set(tools.map(tool => tool.group))];
-  return pageLayout('<h1>应用广场</h1>',
+  const manage = pluginPlatformName ? '<button type="button" data-page="plugins">插件管理</button>' : '';
+  return pageLayout('<h1>应用广场</h1>' + manage,
     `<div class="plaza-results">${groups.map(group => `
       <section data-plaza-group="${group}">
         <h2>${group} <span>${tools.filter(tool => tool.group === group).length}</span></h2>
         <div class="plaza-tools">${tools.filter(tool => tool.group === group).map(tool => `
-      <button type="button" class="plaza-tool" ${tool.page ? `data-page="${tool.page}"` : `data-action="${tool.action}"`} ${tool.disabled ? 'disabled title="请先创建或导入角色卡"' : ''}>
-        <span class="plaza-tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="${tool.icon}"/></svg></span>
-        <strong>${tool.label}</strong>
+      <button type="button" class="plaza-tool" ${tool.page ? `data-page="${tool.page}"` : `data-action="${tool.action}"`} ${tool.id ? `data-id="${escape(tool.id)}"` : ''} ${tool.disabled ? 'disabled title="请先创建或导入角色卡"' : ''}>
+        ${appIcon(tool)}
+        <strong>${escape(tool.label)}</strong>
       </button>`).join('')}
         </div>
       </section>`).join('')}
@@ -638,6 +689,105 @@ function plazaPage() {
     </div>` });
 }
 
+
+function pluginsPage() {
+  const entries = data.plugins.map(plugin => `<article class="section-card">
+    <div class="plugin-heading">
+      ${appIcon(plugin)}
+      <div><h2>${escape(plugin.name)}</h2><p class="muted">${escape(plugin.id)} · ${escape(plugin.version)}</p></div>
+    </div>
+    ${plugin.description ? `<p>${escape(plugin.description)}</p>` : ''}
+    <div class="actions">
+      <button class="primary" data-action="plugin-open" data-id="${escape(plugin.id)}">打开</button>
+      <button data-action="plugin-remove-confirm" data-id="${escape(plugin.id)}">卸载</button>
+      ${plugin.page ? '<span class="muted">官方预装</span>' : ''}
+    </div></article>`).join('');
+  return pageLayout(`<button data-page="plaza">‹ 应用广场</button><h1>插件管理</h1>
+    <button class="primary" data-action="plugin-import">导入插件</button>`,
+    `<p class="muted">当前平台为 ${pluginPlatformName}，仅接受该平台的插件包。</p>
+    ${entries || '<div class="empty">还没有安装插件</div>'}`);
+}
+
+function embeddedPluginPage() {
+  const name = escape(embeddedPlugin.name);
+  const back = embeddedPlugin.previousPage === 'plugins' ? '插件管理' : '应用广场';
+  return pageLayout(`<button type="button" data-action="plugin-back">‹ ${back}</button><h1>${name}</h1>`,
+    `<iframe id="embedded-plugin" title="${name}" sandbox="allow-scripts"></iframe>`);
+}
+
+function openPluginRolePicker(plugin) {
+  if (editor.open) return;
+  const options = data.roles.map(role => `<label class="plugin-role-row" data-role-name="${escape(role.name.toLowerCase())}">
+    <input type="checkbox" name="role" value="${escape(role.id)}" ${plugin.roleIds.includes(role.id) ? 'checked' : ''}>
+    ${portrait(role)}<span>${escape(role.name)}</span></label>`).join('');
+  openDialog(`<form data-form="plugin-roles"><h2>选择参赛角色</h2>
+    <p>选 3 至 5 张角色卡。确认后，所选角色的名称和设定会交给「${escape(plugin.name)}」。</p>
+    <input type="search" data-role-search autocomplete="off" aria-label="搜索角色卡" placeholder="搜索角色卡">
+    <div class="plugin-role-list">${options || '<p class="muted">角色卡库为空，请先创建或导入角色卡。</p>'}</div>
+    <p class="muted" data-role-count aria-live="polite"></p>
+    <footer><button type="button" data-action="dialog-close">取消</button>
+      <button type="submit" class="primary">确认选择</button></footer></form>`);
+  const form = editor.querySelector('form');
+  const selected = () => form.querySelectorAll('input[name="role"]:checked');
+  const updateSelection = () => {
+    const count = selected().length;
+    form.querySelector('[data-role-count]').textContent = `已选 ${count} / 5`;
+    form.querySelector('button[type="submit"]').disabled = count < 3 || count > 5;
+    for (const option of form.querySelectorAll('input[name="role"]')) option.disabled = count >= 5 && !option.checked;
+  };
+  form.addEventListener('change', updateSelection);
+  const search = form.querySelector('[data-role-search]');
+  search.addEventListener('input', () => {
+    const query = search.value.trim().toLowerCase();
+    for (const row of form.querySelectorAll('[data-role-name]')) row.hidden = !row.dataset.roleName.includes(query);
+  });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (embeddedPlugin !== plugin || !plugin.frame.isConnected) return;
+    const ids = new Set(Array.from(selected(), input => input.value));
+    const cards = data.roles.filter(role => ids.has(role.id));
+    if (cards.length < 3 || cards.length > 5) return;
+    const roleIds = cards.map(role => role.id);
+    const submit = form.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    const portraits = await call('ballArenaPortraits', plugin.url, roleIds).catch(() => []);
+    if (embeddedPlugin !== plugin || !plugin.frame.isConnected || !editor.open || !editor.contains(form)) return;
+    plugin.roleIds = roleIds;
+    plugin.frame.contentWindow.postMessage({
+      type: 'mnjs:ball-arena:roles-selected',
+      cards: cards.map((role, index) => ({
+        name: role.name,
+        description: [role.prompt, role.description].filter(Boolean).join('\n').slice(0, 2400),
+        portrait: portraits[index] ?? null
+      }))
+    }, '*');
+    editor.close();
+  });
+  updateSelection();
+}
+
+window.addEventListener('message', async event => {
+  const plugin = embeddedPlugin;
+  if (!plugin?.frame?.isConnected || event.source !== plugin.frame.contentWindow || event.origin !== 'null') return;
+  if (event.data === 'mnjs:ball-arena:pick-roles' && !plugin.generating) {
+    openPluginRolePicker(plugin);
+  }
+  if (event.data !== 'mnjs:ball-arena:generate' || plugin.generating || editor.open) return;
+  plugin.generating = true;
+  const reply = result => {
+    if (embeddedPlugin === plugin && plugin.frame.isConnected) {
+      plugin.frame.contentWindow.postMessage({ type: 'mnjs:ball-arena:generated', ...result }, '*');
+    }
+  };
+  try {
+    reply({ stats: await call('generateBallArenaStats', plugin.url, plugin.roleIds) });
+  } catch (error) {
+    reply({ error: error.message });
+  } finally {
+    plugin.generating = false;
+  }
+});
 
 function filterPlaza(category) {
   const input = view.querySelector('#plaza-search');
@@ -968,7 +1118,11 @@ function generalEditor() {
       <label>Temperature（0–2）<input name="temperature" type="number" min="0" max="2" step="0.05" value="${general.temperature ?? ''}" placeholder="默认"></label>
       <label>Top-P（0–1）<input name="topP" type="number" min="0" max="1" step="0.05" value="${general.topP ?? ''}" placeholder="默认"></label>
     </div>
-    <p class="muted">有总结时也会携带最近原文轮数，0 表示仅使用总结。采样参数留空使用供应商默认值。</p>
+    <div class="reply-limits">
+      <label>自动总结间隔（轮）<input name="summaryRounds" type="number" min="0" max="20" required value="${general.summaryRounds ?? 4}"></label>
+      <label>历史原文预算（字符）<input name="historyChars" type="number" min="2000" max="200000" required value="${general.historyChars ?? 32000}"></label>
+    </div>
+    <p class="muted">总结间隔设为 0 可关闭自动整理。后台总结会单独请求当前模型，可能产生费用。未整理的原文会尽量保留，超预算时优先保留最近完整轮次，并在开启自动整理时提前总结。预算不包含角色设定、总结和本次输入。</p>
     <div class="reply-limits">
       ${[['assistantBubble', '角色消息样式'], ['userBubble', '用户消息样式']].map(([key, label]) => `
         <label>${label}<select name="${key}">${Object.entries(bubbleLabels).map(([value, name]) =>
@@ -1430,6 +1584,28 @@ function confirmDelete(message, action, id) {
     <button class="danger" data-action="${action}" data-id="${escape(id)}">删除</button></footer></div>`);
 }
 
+function importPluginDialog() {
+  openDialog(`<form data-form="plugin-preview"><h2>导入插件</h2>
+    <label>${pluginPlatformName} 插件包<input type="file" name="file" accept=".json,application/json" required></label>
+    <div class="form-error" role="alert"></div><footer>
+    <button type="button" data-action="dialog-close">取消</button><button class="primary" type="submit">预览</button>
+    </footer></form>`);
+}
+
+function installPluginDialog(plugin, file) {
+  openDialog(`<form data-form="plugin-install"><h2>安装插件</h2>
+    <div class="plugin-heading">
+      ${appIcon(plugin)}
+      <div><strong>${escape(plugin.name)}</strong> · ${pluginPlatformName} · ${escape(plugin.version)}
+        <p class="muted">${escape(plugin.id)}</p></div>
+    </div>
+    ${plugin.description ? `<p>${escape(plugin.description)}</p>` : ''}
+    <div class="form-error" role="alert"></div><footer>
+    <button type="button" data-action="dialog-close">取消</button><button class="primary" type="submit">安装</button>
+    </footer></form>`);
+  pluginPackages.set(editor.querySelector('form'), file);
+}
+
 async function mutate(action, ...args) {
   await call(action, ...args);
   await refresh();
@@ -1478,6 +1654,39 @@ function maybeShowWelcome() {
 }
 
 const actions = {
+  'plugin-import': importPluginDialog,
+  'plugin-open': async (id, button) => {
+    const version = ++navigationVersion;
+    button.disabled = true;
+    try {
+      const result = await call('openPlugin', id);
+      if (version !== navigationVersion) return;
+      if (result?.embeddedPlugin) {
+        embeddedPlugin = { ...result.embeddedPlugin, roleIds: [], previousPage: page };
+        go('embedded-plugin');
+      } else if (pluginPages.has(result?.page)) {
+        await openPage(result.page);
+      }
+    }
+    finally { button.disabled = false; }
+  },
+  'plugin-back': () => go(embeddedPlugin?.previousPage === 'plugins' ? 'plugins' : 'plaza'),
+  'plugin-remove-confirm': id => {
+    const plugin = data.plugins.find(entry => entry.id === id);
+    if (plugin) {
+      const details = plugin.page ? '原有玩法存档会保留。' : '';
+      confirmDelete(`卸载「${plugin.name}」？${details}`, 'plugin-remove', id);
+    }
+  },
+  'plugin-remove': async (id, button) => {
+    button.disabled = true;
+    try {
+      await mutate('uninstallPlugin', id);
+      flash('插件已卸载');
+    } finally {
+      button.disabled = false;
+    }
+  },
   'sidebar-toggle': () => setSidebarCollapsed(!sidebarCollapsed),
   'sidebar-close': () => setSidebarCollapsed(true),
   'welcome-close': async () => {
@@ -1571,6 +1780,7 @@ const actions = {
     render({ resetScroll: true });
   },
   'tools-toggle': () => setChatTools(view.querySelector('#chat-tools').hidden),
+  'memory-update': () => call('summarizeNow', sessionId),
   'drawer-toggle': () => {
     setChatTools(false);
     chatDrawerOpen = !chatDrawerOpen;
@@ -1646,18 +1856,6 @@ const actions = {
     updateRoleBubblePreview(form);
   },
   'role-import': importRoleDialog,
-  'undercover-open': async () => {
-    await undercoverUI.load();
-    go('undercover');
-  },
-  'werewolf-open': async () => {
-    await werewolfUI.load();
-    go('werewolf');
-  },
-  'roulette-open': async () => {
-    await rouletteUI.load();
-    go('roulette');
-  },
   'role-export': exportRoleDialog,
   'lore-add': () => {
     const container = editor.querySelector('#lorebook-rows');
@@ -1834,13 +2032,15 @@ document.addEventListener('click', async event => {
     return;
   }
   if (button.id === 'model-status') settingsTab = 'models';
-  if (button.dataset.page) {
-    go(button.dataset.page);
-    if (window.innerWidth <= 640 && button.closest('.sidebar')) setSidebarCollapsed(true);
+  try {
+    if (button.dataset.page) {
+      await openPage(button.dataset.page);
+      if (window.innerWidth <= 640 && button.closest('.sidebar')) setSidebarCollapsed(true);
+    }
+    await actions[button.dataset.action]?.(button.dataset.id, button);
+  } catch (error) {
+    flash(error.message);
   }
-  const action = actions[button.dataset.action];
-  if (!action) return;
-  try { await action(button.dataset.id, button); } catch (error) { flash(error.message); }
 });
 
 editor.addEventListener('cancel', event => {
@@ -1920,6 +2120,25 @@ editor.addEventListener('submit', async event => {
   try {
     if (form.dataset.form === 'role') {
       await saveRoleForm(form, values);
+    } else if (form.dataset.form === 'plugin-preview') {
+      const file = form.elements.file.files[0];
+      if (!file || file.size > 256 * 1024) throw new Error('请选择 256 KB 以内的 MNJS 插件包');
+      const pkg = { bytes: await file.arrayBuffer() };
+      const plugin = await call('previewPlugin', pkg);
+      const image = new Image();
+      image.src = plugin.image;
+      try {
+        await image.decode();
+      } catch {
+        throw new Error('插件 PNG 图片无法显示');
+      }
+      if (editor.open && editor.contains(form)) installPluginDialog(plugin, pkg);
+    } else if (form.dataset.form === 'plugin-install') {
+      await call('installPlugin', pluginPackages.get(form));
+      if (editor.contains(form)) editor.close();
+      await refresh();
+      render();
+      flash('插件已安装');
     } else if (form.dataset.form === 'role-import') {
       const file = form.elements.file.files[0];
       if (!file) throw new Error('请选择角色卡文件');
@@ -1937,7 +2156,7 @@ editor.addEventListener('submit', async event => {
       const file = form.elements.file.files[0];
       if (!file) throw new Error('请选择备份文件');
       const res = await call('importBackup', { name: file.name, bytes: await file.arrayBuffer() }, values.mode);
-      rouletteUI.invalidate();
+      for (const app of pluginPages.values()) app.ui.invalidate?.();
       await refresh();
       editor.close();
       render();
@@ -2118,7 +2337,31 @@ view.addEventListener('submit', async event => {
 });
 
 desktop.onGeneration(async update => {
-  if (update.type === 'battle-repair') return battleUI.showRepair();
+  if (update.type === 'memory') {
+    // Update only the drawer: a full render would interrupt typing and reset scroll.
+    if (!data) return;
+    data.memoryStatus ??= {};
+    data.memoryStatus[update.id] = update.status;
+    if (update.summary) {
+      data.sessions = data.sessions.map(item => item.id === update.id ? { ...item, ...update.summary } : item);
+    }
+    if (page !== 'chat' || sessionId !== update.id) return;
+    const session = data.sessions.find(item => item.id === update.id);
+    const progress = view.querySelector('#memory-progress');
+    if (!session || !progress) return;
+    progress.innerHTML = memoryProgress(session);
+    if (update.summary) {
+      view.querySelector('#memory-short').textContent = update.summary.shortSummary;
+      view.querySelector('#memory-long').textContent = update.summary.longSummary;
+      view.querySelector('#memory-covered').textContent = `总结已覆盖前 ${update.summary.summaryCoveredMessages} 条消息`;
+    }
+    return;
+  }
+  if (update.type === 'history-limit') {
+    flash('历史原文超出预算，部分未整理内容未发送。可在记忆管理中补充整理。');
+    return;
+  }
+  if (update.type === 'battle-repair') return pluginPages.get('battle').ui.showRepair();
   if (update.type === 'role-repair') {
     const status = editor.querySelector('.role-draw-status');
     if (status) status.textContent = '正在自动修复角色卡格式…';
@@ -2133,8 +2376,10 @@ desktop.onGeneration(async update => {
     if (page === 'chat' && sessionId === update.id) {
       const box = view.querySelector('#streaming-reply');
       if (box) {
+        const messages = view.querySelector('#messages');
+        const follow = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 48;
         box.innerHTML = renderRichText(update.text);
-        scrollChat();
+        if (follow) scrollChat();
       }
     }
   }
@@ -2154,7 +2399,7 @@ window.backInWorkspace = () => {
     picker.close();
   } else if (editor.open) {
     if (editor.dispatchEvent(new Event('cancel', { cancelable: true }))) editor.close();
-  } else if (page === 'battle' && battleUI.inGame()) {
+  } else if (document.body.classList.contains('duel-playing')) {
     go('plaza');
   } else if (window.innerWidth <= 640 && !sidebarCollapsed) {
     setSidebarCollapsed(true);
@@ -2168,7 +2413,9 @@ window.backInWorkspace = () => {
     go(data.roles.some(role => role.id === roleId) ? 'role' : 'recent');
   } else if (page === 'novel') {
     go('shelf');
-  } else if (page === 'shelf' || page === 'werewolf' || page === 'undercover' || page === 'battle') {
+  } else if (page === 'embedded-plugin') {
+    actions['plugin-back']();
+  } else if (page === 'shelf' || page === 'plugins' || pluginPages.has(page)) {
     go('plaza');
   } else if (page !== 'roles') {
     go('roles');
@@ -2179,4 +2426,7 @@ window.backInWorkspace = () => {
 };
 
 applySidebarState();
-refresh().then(() => { render(); maybeShowWelcome(); }).catch(error => flash(error.message));
+refresh().then(() => {
+  render();
+  window.launchScreen.finish(maybeShowWelcome);
+}).catch(error => window.launchScreen.fail(error.message));

@@ -23,10 +23,11 @@ final class ModelProtocol {
         }
         var body = new LinkedHashMap<String, Object>();
         body.put("model", text(config, "model"));
-        body.put("stream", !test);
+        boolean streaming = !test && !Boolean.FALSE.equals(get(config, "stream"));
+        body.put("stream", streaming);
         var headers = new LinkedHashMap<String, String>();
         headers.put("Content-Type", "application/json");
-        headers.put("Accept", test ? "application/json" : "text/event-stream, application/json");
+        headers.put("Accept", !streaming ? "application/json" : "text/event-stream, application/json");
         switch (format) {
             case "chat" -> {
                 headers.put("Authorization", "Bearer " + key);
@@ -49,10 +50,18 @@ final class ModelProtocol {
         }
         if (test && format.equals("responses")) body.put("max_output_tokens", 64);
         if (test && format.equals("chat")) body.put("max_completion_tokens", 64);
+        if (!test) {
+            if (get(config, "temperature") instanceof Number value) body.put("temperature", value);
+            if (get(config, "topP") instanceof Number value) body.put("top_p", value);
+            if (get(config, "maxTokens") instanceof Number limit) {
+                body.put(format.equals("responses") ? "max_output_tokens" : "max_tokens", limit.intValue());
+            }
+        }
         if (compatibilityLevel == 0 && !"none".equals(text(config, "schemaType"))) {
             var properties = new LinkedHashMap<String, Object>();
             if (test) properties.put("ok", Map.of("type", "boolean"));
-            else for (String name : List.of("shortSummary", "longSummary", "reply")) {
+            else for (String name : "memory".equals(text(config, "schemaType"))
+                    ? List.of("shortSummary", "longSummary") : List.of("reply")) {
                 properties.put(name, Map.of("type", "string"));
             }
             Object schema = get(config, "outputSchema");
@@ -91,9 +100,14 @@ final class ModelProtocol {
     }
 
     static String response(Request request, int status, String contentType, BufferedReader reader) throws Exception {
+        return response(request, status, contentType, reader, null);
+    }
+
+    static String response(Request request, int status, String contentType, BufferedReader reader,
+                           java.util.function.Consumer<String> onDelta) throws Exception {
         if (status < 200 || status >= 300) throw new ProviderException(httpError(status));
         boolean streaming = contentType != null && contentType.toLowerCase(Locale.ROOT).contains("text/event-stream");
-        String result = streaming ? stream(reader, request.format()) : responseText(request.format(), Json.parse(readBody(reader)));
+        String result = streaming ? stream(reader, request.format(), onDelta) : responseText(request.format(), Json.parse(readBody(reader)));
         if (request.test()) {
             if (!Map.of("ok", true).equals(parseTest(result))) throw new ProviderException("模型未返回要求的 {\"ok\":true}");
         } else if (Json.blank(result)) {
@@ -146,7 +160,7 @@ final class ModelProtocol {
         return result.toString();
     }
 
-    private static String stream(BufferedReader reader, String format) throws Exception {
+    private static String stream(BufferedReader reader, String format, java.util.function.Consumer<String> onDelta) throws Exception {
         var data = new StringBuilder();
         var result = new StringBuilder();
         boolean complete = false;
@@ -184,6 +198,7 @@ final class ModelProtocol {
                     }
                     if (!delta.isEmpty()) {
                         result.append(delta);
+                        if (onDelta != null) onDelta.accept(delta);
                         if (result.length() > 4_000_000) throw new ProviderException("供应商响应过大");
                     }
                     if (complete && !format.equals("chat")) return result.toString();

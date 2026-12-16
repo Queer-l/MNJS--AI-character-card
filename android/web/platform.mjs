@@ -1,6 +1,9 @@
 import { createStoreWithStorage, field } from './core/store.mjs';
 import { createWorkspace } from './core/workspace.mjs';
 import { fromBase64, toBase64 } from './core/formats.mjs';
+import bundled from './core/android-plugins.mjs';
+
+import { extractStreamingReply } from './core/stream-reply.mjs';
 
 function initializePlatform() {
   const native = window.DZMMNative;
@@ -41,11 +44,19 @@ function initializePlatform() {
     else pending.resolve(response.value);
   };
 
-  function modelRequest(payload, timeout) {
+  window.dzmmModelDelta = (id, chunk) => {
+    const pending = requests.get(id);
+    if (!pending?.onDelta) return;
+    pending.raw += chunk;
+    const reply = extractStreamingReply(pending.raw);
+    if (reply && reply !== pending.last) pending.onDelta(pending.last = reply);
+  };
+
+  function modelRequest(payload, timeout, onDelta) {
     const id = crypto.randomUUID();
     const result = new Promise((resolve, reject) => {
-      requests.set(id, { resolve, reject });
-      try { native.model(id, JSON.stringify(payload), timeout); }
+      requests.set(id, { resolve, reject, onDelta, raw: '' });
+      try { native.model(id, JSON.stringify({ ...payload, previewReply: !!onDelta }), timeout); }
       catch (error) { requests.delete(id); reject(error); }
     });
     return { result, cancel: () => native.cancel(id) };
@@ -77,9 +88,11 @@ function initializePlatform() {
     saveText: (filename, text) => saveFile(() => native.saveNovelText(filename, text)),
     saveRolePng: (filename, bytes) => saveFile(() => native.saveRolePng(filename, toBase64(bytes))),
     readImageBytes: key => fromBase64(access('readImage', key)),
-    notify: update => listener?.(update)
+    notify: update => listener?.(update),
+    plugins: { platform: 'android', bundled, launch: plugin => native.openPlugin(plugin.name, plugin.document) }
   });
   const actions = {
+    pluginPlatform: 'android',
     setBattleLandscape: active => native.setBattleLandscape(active),
     roleImageAccept: 'image/png,image/jpeg,image/webp,image/heic,image/heif',
     roleImageUrl: key => '/role-images/' + encodeURIComponent(key),

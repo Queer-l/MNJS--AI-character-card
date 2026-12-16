@@ -9,18 +9,21 @@ const actions = [
   'exportNovel', 'openNovel', 'syncNovel', 'saveNovelProgress', 'renameNovelChapter', 'downloadNovel', 'editNovel', 'deleteNovel', 'polishNovelChapter',
   'saveGeneral', 'saveAppTheme', 'saveWelcomeState', 'saveReaderSettings', 'savePersona', 'deletePersona', 'activatePersona',
   'exportBackup', 'importBackup', 'cleanupImages', 'exportRolePng', 'importRoleCard', 'ttsSpeak',
-  'saveContext', 'drawRole', 'completeRole', 'repairRole', 'saveRole', 'deleteRole',
+  'saveContext', 'summarizeNow', 'drawRole', 'completeRole', 'repairRole', 'saveRole', 'deleteRole',
   'newSession', 'openSession', 'deleteSession', 'branchSession', 'draft', 'send', 'regenerate', 'selectReply', 'stop',
   'setListingFlag', 'saveSessionDetails',
   'loadWerewolf', 'startWerewolf', 'playWerewolf',
   'loadUndercover', 'startUndercover', 'playUndercover',
   'startBattle', 'playBattle',
-  'loadRoulette', 'openRoulette', 'saveRouletteTemplate', 'selectRouletteTemplate', 'importRoulettePng', 'exportRoulettePng',
+  'loadRoulette', 'openRoulette', 'saveRouletteTemplate', 'selectRouletteTemplate',
+  'previewRouletteTemplate', 'exportRouletteJson', 'exportRoulettePng',
   'deleteRouletteTemplate', 'deleteRouletteSimulation',
-  'startRoulette', 'playRoulette', 'publishRouletteBook', 'expandRouletteChapter'
+  'startRoulette', 'playRoulette', 'publishRouletteBook', 'expandRouletteChapter',
+  'listPlugins', 'previewPlugin', 'installPlugin', 'openPlugin', 'uninstallPlugin', 'generateBallArenaStats', 'ballArenaPortraits'
 ];
 
 contextBridge.exposeInMainWorld('desk', {
+  pluginPlatform: 'pc',
   ...Object.fromEntries(actions.map(action => [action, (...args) => ipcRenderer.invoke(action, ...args)])),
   onGeneration: callback => {
     ipcRenderer.on('generation', (_event, update) => callback(update));

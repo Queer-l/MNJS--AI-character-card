@@ -69,19 +69,21 @@ public final class MainActivity extends Activity {
                         if ("/battle-meadow.png".equals(path)) {
                             return resource("image/png", null, getAssets().open("web" + path));
                         }
+                        if (path.matches("/plugins/images/[a-z-]+\\.png")) {
+                            return resource("image/png", null, getAssets().open("web" + path));
+                        }
                         if (path.matches("/presets/(avatars|backgrounds)/[a-z0-9-]+\\.svg")) {
                             return resource("image/svg+xml", "UTF-8", getAssets().open("web" + path));
                         }
                         String mime = switch (path) {
                             case "/index.html" -> "text/html";
                             case "/style.css", "/mobile.css" -> "text/css";
-                            case "/ui.js", "/roulette-tree.js", "/roulette-ui.js", "/werewolf-ui.js", "/platform.mjs",
-                                 "/core/werewolf.mjs", "/core/battle.mjs", "/battle-ui.js", "/core/model-output.mjs",
-                                 "/core/undercover.mjs", "/undercover-ui.js",
-                                 "/core/store.mjs", "/core/workspace.mjs", "/core/formats.mjs", "/core/text-strategies.mjs",
-                                 "/core/roulette.mjs", "/core/roulette-data.mjs" -> "text/javascript";
+                            case "/launch.js", "/ui.js", "/platform.mjs", "/plugins/games/roulette-tree.js",
+                                 "/plugins/games/roulette-ui.js", "/plugins/games/werewolf-ui.js",
+                                 "/plugins/games/battle-ui.js", "/plugins/games/undercover-ui.js" -> "text/javascript";
                             case "/mnjs-icon.svg" -> "image/svg+xml";
-                            default -> null;
+                            // Only serve flat, bundled ES modules from the shared core directory.
+                            default -> path.matches("/core/[a-z0-9-]+\\.mjs") ? "text/javascript" : null;
                         };
                         if (mime != null) {
                             try (var input = getAssets().open("web" + path)) {

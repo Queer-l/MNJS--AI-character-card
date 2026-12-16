@@ -1,6 +1,7 @@
 package com.dzmm.workbench;
 
 import android.content.pm.ActivityInfo;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.ImageDecoder;
 import android.security.keystore.KeyGenParameterSpec;
@@ -49,6 +50,17 @@ final class NativeBridge {
         workspace = new AtomicFile(new File(context.getFilesDir(), "workspace.json"));
     }
 
+    @JavascriptInterface public void openPlugin(String title, String document) {
+        byte[] bytes = document.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > 257 * 1024) throw new IllegalArgumentException("插件文件过大");
+        context.runOnUiThread(() -> {
+            if (!closed && !context.isFinishing()) {
+                context.startActivity(new Intent(context, PluginActivity.class)
+                    .putExtra("title", title).putExtra("document", bytes));
+            }
+        });
+    }
+
     @JavascriptInterface public void setBattleLandscape(boolean active) {
         context.runOnUiThread(() -> {
             if (closed || context.isFinishing()) return;
@@ -63,7 +75,8 @@ final class NativeBridge {
     }
 
     @JavascriptInterface public void saveNovelText(String filename, String text) {
-        saveFile(filename, "text/plain", text.getBytes(StandardCharsets.UTF_8));
+        String mime = filename.endsWith(".json") ? "application/json" : "text/plain";
+        saveFile(filename, mime, text.getBytes(StandardCharsets.UTF_8));
     }
 
     @JavascriptInterface public void saveRolePng(String filename, String encoded) {
@@ -286,7 +299,8 @@ final class NativeBridge {
                     }
                 }
                 try (var reader = new BufferedReader(new InputStreamReader(http.getInputStream(), StandardCharsets.UTF_8))) {
-                    finish(null, ModelProtocol.response(model, status, contentType, reader));
+                    boolean preview = config instanceof Map<?, ?> cfg && Boolean.TRUE.equals(cfg.get("previewReply"));
+                    finish(null, ModelProtocol.response(model, status, contentType, reader, preview ? this::delta : null));
                     return;
                 }
                 } finally {
@@ -302,6 +316,22 @@ final class NativeBridge {
             } catch (Exception error) {
                 finish("无法解析供应商响应或请求配置无效", null);
             }
+        }
+
+        private final StringBuilder pending = new StringBuilder();
+        private long lastPreview;
+
+        // The final response always contains the complete text, including any buffered tail.
+        void delta(String part) {
+            pending.append(part);
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (now - lastPreview < 45) return;
+            lastPreview = now;
+            String chunk = Json.stringify(pending.toString());
+            pending.setLength(0);
+            web.post(() -> {
+                if (!closed) web.evaluateJavascript("window.dzmmModelDelta?.(" + Json.stringify(id) + "," + chunk + ")", null);
+            });
         }
 
         void finish(String error, String value) {

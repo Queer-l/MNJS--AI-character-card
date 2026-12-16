@@ -4,8 +4,10 @@
  * 流式对话生成与 JSON 自动修复、AI 抽卡/补全、PNG/JSON 角色卡导入导出、
  * 工作区备份迁移、AI 小说润色与多格式导出，并统一注册所有 IPC / 桥接动作。
  */
-import { endpoint, field } from './store.mjs';
+import { endpoint, field, latestMemory } from './store.mjs';
+import { createMemoryManager, historyWindow } from './memory.mjs';
 import { registerRoulette } from './roulette.mjs';
+import { registerPlugins } from './plugins.mjs';
 import { registerWerewolf } from './werewolf.mjs';
 import { registerUndercover } from './undercover.mjs';
 import { registerBattle } from './battle.mjs';
@@ -42,13 +44,15 @@ function saveAttachment(file) {
  */
 function createWorkspace({
   store, modelRequest, saveImage, saveAudio, saveText, saveBinary, saveRolePng = saveBinary,
-  readImageBytes, writeImageBytes, cleanupUnusedImages, cleanupUnusedAudio, ttsRequest, notify
+  readImageBytes, writeImageBytes, cleanupUnusedImages, cleanupUnusedAudio, ttsRequest, notify, plugins
 }) {
   let running;
+  const memory = createMemoryManager({ store, modelRequest, notify, sessionProfile });
   const timers = new Map();
 
   function withProfilesUnlocked(change) {
     if (running) throw new Error('生成期间无法修改、切换或删除配置');
+    memory.clear();
     return change();
   }
 
@@ -94,9 +98,7 @@ function createWorkspace({
       '短期总结：\n' + (session.shortSummary || '（空）'),
       '长期总结：\n' + (session.longSummary || '（空）'),
       '前置提示词：\n' + (session.prePrompt || '（空）'),
-      '只返回一个 JSON 对象，例如 {"shortSummary":"本轮事件","longSummary":"长期事实","reply":"角色回复"}。三个字段均为字符串，请正确转义引号、反斜杠和换行，且不要输出额外字段、Markdown 或 JSON 之外的文字。',
-      'reply 是面向用户的本轮对话内容。shortSummary 概括最新事件、当下情境和待办。longSummary 汇总应长期保留的人物、关系、承诺及关键事实。',
-      '根据旧总结、历史消息原文、当前输入和本轮回复更新两份总结。覆盖此前尚未归纳的历史消息，保留仍然有效的信息，不要编造事实。返回两份完整的更新版，每份最多 24000 字符。',
+      '只返回一个 JSON 对象 {"reply":"本轮回复"}。reply 是面向用户的正文，正确转义引号、反斜杠和换行。不输出总结、其他字段或代码块。',
       general.minReply !== null && `reply 最少 ${general.minReply} 个字符。`,
       general.maxReply !== null && `reply 最多 ${general.maxReply} 个字符。`,
       '字数只计算 reply，按 Unicode 字符计数，包含标点及内部空格。'
@@ -374,6 +376,8 @@ function createWorkspace({
         }
       }
     }
+    if (running) throw new Error('请先停止对话生成');
+    memory.clear();
     store.importBackupData(backup, mode === 'replace' ? 'replace' : 'merge');
     return {
       roles: backup.roles?.length || 0,
@@ -384,7 +388,7 @@ function createWorkspace({
 
   /**
    * 发起一轮流式对话生成：组装混合上下文、推送 delta 打字机事件、校验并自动修复 JSON，
-   * 最终原子写入回复文本与更新后的短期/长期总结。
+   * 先保存正文，再按需异步整理记忆。
    */
   function sessionProfile(id) {
     return store.requestProfile(store.roleProfileId(store.getSession(id).character?.id));
@@ -393,16 +397,14 @@ function createWorkspace({
   function generateReply(id, message, profile, replyIndex) {
     const general = store.snapshot().general;
     const session = store.getSession(id);
+    const profileId = store.roleProfileId(session.character?.id);
     const prior = replyIndex === undefined ? session.messages : session.messages.slice(0, replyIndex - 1);
     const context = replyIndex === undefined ? session : {
-      ...session, shortSummary: '', longSummary: '', summaryCoveredMessages: 0, ...prior.at(-1)?.summary
+      ...session, messages: prior, shortSummary: '', longSummary: '', summaryCoveredMessages: 0, ...latestMemory(prior)
     };
-    const keepMessages = Math.max(0, Number(general.recentRounds ?? 4)) * 2;
-    const coverage = context.summaryCoveredMessages;
-    const covered = context.shortSummary && context.longSummary &&
-      Number.isInteger(coverage) && coverage >= 0 && coverage <= prior.length ? coverage : 0;
-    const historySlice = prior.slice(Math.min(covered, Math.max(0, prior.length - keepMessages)));
-    const history = historySlice.map(({ role, text }) => ({ role, text }));
+    const { offset, omitted } = historyWindow(context, general);
+    if (omitted) notify({ type: 'history-limit', id });
+    const history = prior.slice(offset).map(({ role, text }) => ({ role, text }));
     const triggeredLore = matchLorebook(context.character, prior, message.text);
     const payload = {
       ...profile,
@@ -410,7 +412,8 @@ function createWorkspace({
       topP: general.topP,
       maxTokens: general.maxTokens,
       messages: [...history, message],
-      system: conversationPrompt(context, general, triggeredLore)
+      system: conversationPrompt(context, general, triggeredLore) +
+        (omitted ? '\n有部分早期原文未纳入本轮上下文，无法确认的细节请向用户询问。' : '')
     };
     const text = message.text;
     const onDelta = streamText => {
@@ -420,7 +423,9 @@ function createWorkspace({
       generation.cancelled = true;
       generation.request?.cancel();
     } };
+    if (replyIndex !== undefined) memory.cancel(id);
     running = generation;
+    let committed = false;
     requestStructuredOutput({
       modelRequest, payload, timeout: 180000, onDelta,
       strategy: conversationStrategy(general),
@@ -429,12 +434,10 @@ function createWorkspace({
       onRepair: () => notify({ type: 'repair', id })
     }).then(result => {
       if (generation.cancelled || !result) return;
-      const { shortSummary, longSummary, reply } = result;
+      const { reply } = result;
       persistDraft(id);
       store.editSession(id, session => {
-        const summaryCoveredMessages = shortSummary && longSummary ? prior.length + 2 : 0;
-        const summary = { shortSummary, longSummary, summaryCoveredMessages };
-        const answer = { role: 'assistant', text: reply, summary };
+        const answer = { role: 'assistant', text: reply };
         if (replyIndex === undefined) {
           session.messages.push(message, answer);
         } else {
@@ -446,15 +449,18 @@ function createWorkspace({
               summaryCoveredMessages: session.summaryCoveredMessages ?? 0
             }
           }];
-          answer.variants = [...variants, { userText: text, text: reply, summary: answer.summary }];
+          answer.variants = [...variants, { userText: text, text: reply }];
           answer.activeVariant = variants.length;
           session.messages[replyIndex - 1] = message;
           session.messages[replyIndex] = answer;
+          session.shortSummary = context.shortSummary;
+          session.longSummary = context.longSummary;
+          session.summaryCoveredMessages = context.summaryCoveredMessages;
         }
-        Object.assign(session, summary);
         if (replyIndex === undefined && session.draft === text) session.draft = '';
         session.updatedAt = Date.now();
       });
+      committed = true;
     }).catch(error => {
       if (!generation.cancelled && error.message !== '已停止生成') {
         notify({ type: 'error', id, message: error.message,
@@ -463,6 +469,9 @@ function createWorkspace({
     }).finally(() => {
       running = null;
       notify({ type: 'done', id });
+      if (committed && !generation.cancelled && store.roleProfileId(session.character?.id) === profileId) {
+        memory.automatic(id);
+      }
     });
   }
 
@@ -471,10 +480,18 @@ function createWorkspace({
       const snapshot = store.snapshot();
       snapshot.sessions = snapshot.sessions.map(session => timers.has(session.id)
         ? { ...session, draft: timers.get(session.id).text } : session);
+      snapshot.memoryStatus = Object.fromEntries(snapshot.sessions.map(s => [s.id, memory.status(s.id)]));
       return snapshot;
     });
     handle('endpoint', endpoint);
-    handle('saveGeneral', input => store.saveGeneral(input));
+    handle('saveGeneral', input => {
+      store.saveGeneral(input);
+      if (!store.snapshot().general.summaryRounds) memory.clear();
+    });
+    handle('summarizeNow', id => {
+      if (running?.id === id) throw new Error('请等本轮回复完成');
+      memory.manual(id);
+    });
     handle('saveAppTheme', theme => store.saveAppTheme(theme));
     handle('saveWelcomeState', input => store.saveWelcomeState(input));
     handle('saveReaderSettings', input => store.saveReaderSettings(input));
@@ -495,7 +512,8 @@ function createWorkspace({
     handle('exportRolePng', exportRolePng);
     handle('importRoleCard', importRoleCard);
     handle('polishNovelChapter', polishNovelChapter);
-    registerRoulette(handle, { store, modelRequest, savePng: saveRolePng, sanitizeFilename });
+    registerRoulette(handle, { store, modelRequest, savePng: saveRolePng, saveText, sanitizeFilename });
+    if (plugins) registerPlugins(handle, { store, ...plugins });
     registerWerewolf(handle, { store, modelRequest });
     registerUndercover(handle, { store, modelRequest });
     registerBattle(handle, { store, modelRequest, notify });
@@ -507,6 +525,7 @@ function createWorkspace({
     });
     handle('saveContext', (id, key, input) => {
       if (running?.id === id) throw new Error('请在本轮生成结束后编辑对话设置');
+      if (key !== 'prePrompt') memory.cancel(id);
       store.saveContext(id, key, input);
     });
     handle('saveProfile', input => withProfilesUnlocked(() => store.saveProfile(input)));
@@ -598,6 +617,7 @@ function createWorkspace({
     handle('openSession', id => store.editSession(id, session => { session.updatedAt = Date.now(); }));
     handle('deleteSession', id => {
       if (running?.id === id) throw new Error('请先停止生成');
+      memory.cancel(id);
       persistDraft(id);
       store.update(next => { next.sessions = next.sessions.filter(session => session.id !== id); });
     });
@@ -641,12 +661,14 @@ function createWorkspace({
         const variant = reply.variants[variantIndex];
         if (variant.userText !== undefined) session.messages[replyIndex - 1].text = variant.userText;
         Object.assign(reply, { text: variant.text, summary: variant.summary, activeVariant: variantIndex });
-        session.shortSummary = variant.summary?.shortSummary ?? '';
-        session.longSummary = variant.summary?.longSummary ?? '';
-        session.summaryCoveredMessages = variant.summary?.summaryCoveredMessages ?? 0;
+        const checkpoint = latestMemory(session.messages);
+        session.shortSummary = checkpoint?.shortSummary ?? '';
+        session.longSummary = checkpoint?.longSummary ?? '';
+        session.summaryCoveredMessages = checkpoint?.summaryCoveredMessages ?? 0;
         session.updatedAt = Date.now();
       };
       if (replyIndex < messages.length - 1) return store.branchSession(id, replyIndex, select);
+      memory.cancel(id);
       store.editSession(id, select);
       return id;
     });
@@ -661,6 +683,7 @@ function createWorkspace({
 
   return { register, flushDrafts, close() {
     running?.cancel();
+    memory.clear();
     flushDrafts();
   } };
 }

@@ -17,7 +17,7 @@ const defaultReader = { fontSize: 16, lineHeight: 1.85, theme: 'dark', font: 'sa
 const defaultGeneral = {
   prompt: '', minReply: null, maxReply: null, assistantBubble: 'classic', userBubble: 'classic',
   fontSize: 'default', fontFamily: 'default', appTheme: 'emerald',
-  recentRounds: 4, temperature: null, topP: null, maxTokens: null,
+  recentRounds: 4, summaryRounds: 4, historyChars: 32000, temperature: null, topP: null, maxTokens: null,
   ttsMode: 'system', ttsUrl: '', ttsModel: 'tts-1', ttsVoice: 'alloy', ttsSecret: '',
   reader: defaultReader,
   welcomeDismissed: false, welcomeLastShownAt: 0
@@ -77,7 +77,7 @@ const builtinGuideTemplate = Object.freeze({
         '打开角色卡后可发起新对话，也可在角色详情或「最近」中找回已有对话。「最近」支持按角色、标签或对话正文搜索。',
         '',
         '1. 混合记忆机制',
-        '对话会结合长期总结、短期总结和最近几轮原文。打开「对话记忆」可查看总结覆盖了前多少条消息，并编辑前置提示词、短期总结或长期总结。在「设置 → 外观与通用 → 编辑通用设置」可以调整保留的原文轮数和采样参数。',
+        '对话会结合长期总结、短期总结和最近几轮原文。点击输入框下方的「＋ → 记忆管理」可查看总结覆盖了前多少条消息，并编辑前置提示词、短期总结或长期总结。在「设置 → 外观与通用 → 编辑通用设置」可以调整保留的原文轮数和采样参数。',
         '',
         '2. 用户人设与世界书（Lorebook）',
         '在「设置 → 用户人设」中可维护多个身份并切换当前生效的人设；角色卡中配置的世界书条目会在对话命中关键词时自动注入上下文，无需占用常驻提示词长度。',
@@ -168,6 +168,23 @@ function ensureBuiltinGuide(books) {
   if (index >= 0) books[index] = guide;
   else books.unshift(guide);
 }
+// Store the actual summary only at a checkpoint. Branches inherit the closest earlier one.
+export function latestMemory(messages) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === 'assistant' && messages[i].summary) return messages[i].summary;
+  }
+}
+
+export function saveMemoryCheckpoint(session, index = session.messages.length - 1) {
+  const last = session.messages[index];
+  if (last?.role !== 'assistant') return;
+  last.summary = {
+    shortSummary: session.shortSummary ?? '', longSummary: session.longSummary ?? '',
+    summaryCoveredMessages: session.summaryCoveredMessages ?? 0
+  };
+  if (last.variants?.[last.activeVariant]) last.variants[last.activeVariant].summary = last.summary;
+}
+
 const contextFields = { shortSummary: '短期总结', longSummary: '长期总结', prePrompt: '前置提示词' };
 
 function readTags(input) {
@@ -224,6 +241,14 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   data.books ??= [];
   data.roulette = { ...readRouletteLibrary(data.roulette), simulations: data.roulette?.simulations ?? [] };
   data.personas ??= [];
+  data.plugins = {
+    android: Array.isArray(data.plugins?.android) ? data.plugins.android : [],
+    pc: Array.isArray(data.plugins?.pc) ? data.plugins.pc : []
+  };
+  data.removedBundledPlugins = {
+    android: Array.isArray(data.removedBundledPlugins?.android) ? data.removedBundledPlugins.android : [],
+    pc: Array.isArray(data.removedBundledPlugins?.pc) ? data.removedBundledPlugins.pc : []
+  };
   data.activePersonaId ??= null;
   data.general = { ...defaultGeneral, ...data.general, reader: { ...defaultReader, ...data.general?.reader } };
   ensureBuiltinGuide(data.books);
@@ -244,7 +269,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
 
   function snapshot() {
     const { ttsSecret, ...generalPublic } = data.general;
-    const { roulette, werewolf, undercover, ...workspace } = data;
+    const { roulette, werewolf, undercover, plugins, removedBundledPlugins, ...workspace } = data;
     return {
       ...workspace,
       general: { ...generalPublic, hasTtsKey: Boolean(ttsSecret) },
@@ -316,6 +341,8 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       fontFamily: input.fontFamily ?? data.general.fontFamily,
       appTheme: appThemes.includes(input.appTheme) ? input.appTheme : (data.general.appTheme ?? 'emerald'),
       recentRounds: intInRange(input.recentRounds ?? data.general.recentRounds, '保留最近原文轮数', 0, 20, false),
+      summaryRounds: intInRange(input.summaryRounds ?? data.general.summaryRounds, '自动总结间隔', 0, 20, false),
+      historyChars: intInRange(input.historyChars ?? data.general.historyChars, '历史原文字数预算', 2000, 200000, false),
       temperature: floatInRange(input.temperature, 'Temperature', 0, 2),
       topP: floatInRange(input.topP, 'Top-P', 0, 1),
       maxTokens: intInRange(input.maxTokens, '最大输出 Token', 64, 32768, true),
@@ -413,8 +440,8 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     if (!Object.hasOwn(contextFields, key)) throw new Error('未知的对话设置');
     const value = field(input, contextFields[key], 24000, false);
     editSession(id, session => {
-      if (key !== 'prePrompt' && value !== (session[key] ?? '')) session.summaryCoveredMessages = 0;
       session[key] = value;
+      if (key !== 'prePrompt') saveMemoryCheckpoint(session);
     });
   }
 
@@ -610,7 +637,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     const end = index + (selected?.role === 'assistant' ? 1 : 0);
     const messages = source.messages.slice(0, Math.max(0, end));
     const context = messages.length && messages.length === source.messages.length
-      ? source : messages.at(-1)?.summary;
+      ? source : latestMemory(messages);
     const session = {
       id: randomUUID(), messages, draft: selected?.role === 'user' ? selected.text : '', updatedAt: Date.now(),
       character: source.character, persona: source.persona, prePrompt: source.prePrompt,
@@ -657,6 +684,8 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   return {
     snapshot, update, getProfile, saveProfile, requestProfile, saveGeneral, saveAppTheme, saveWelcomeState, saveReaderSettings, requestTtsConfig,
     getRoulette: () => data.roulette, getWerewolf: () => data.werewolf,
+    getPlugins: platform => data.plugins[platform],
+    getRemovedBundledPlugins: platform => data.removedBundledPlugins[platform],
     getUndercover: () => data.undercover, roleProfileId, newId: randomUUID,
     savePersona, deletePersona, activatePersona,
     saveContext, getRole, saveRole, deleteRole, newSession, getSession, branchSession, editSession,

@@ -17,23 +17,15 @@ export function chapterStrategy(defaultTitle) {
 export function conversationStrategy({minReply, maxReply}) {
   return {
     type: 'conversation',
-    schema: stringSchema('shortSummary', 'longSummary', 'reply'),
+    schema: stringSchema('reply'),
     validate(data) {
-      const result = {
-        shortSummary: data?.shortSummary ?? data?.短期总结,
-        longSummary: data?.longSummary ?? data?.长期总结,
-        reply: data?.reply ?? data?.回复
-      };
-      for (const [key, value] of Object.entries(result)) {
-        if (typeof value !== 'string' || !value.trim()) throw new Error(key + ' 必须是非空字符串');
-        if (key !== 'reply' && value.length > 24000) throw new Error(key + ' 超过 24000 字符');
-        result[key] = value.trim();
-      }
-      const count = Array.from(result.reply).length;
+      const reply = data?.reply ?? data?.回复;
+      if (typeof reply !== 'string' || !reply.trim()) throw new Error('reply 必须是非空字符串');
+      const count = Array.from(reply.trim()).length;
       if ((minReply != null && count < minReply) || (maxReply != null && count > maxReply)) {
         throw new Error('模型回复为 ' + count + ' 字，超出设置范围，回复和总结未更新');
       }
-      return result;
+      return { reply: reply.trim() };
     }
   };
 }

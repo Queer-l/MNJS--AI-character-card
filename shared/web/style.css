@@ -11,6 +11,52 @@
   --danger: #ffb4aa;
 }
 
+#launch:not(.leaving) ~ * { visibility: hidden; }
+#launch {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  background: radial-gradient(ellipse 360px 320px at 50% 42%, #28382d, transparent), #171b19;
+  color: #eff6e8;
+  transition: opacity 220ms ease;
+}
+#launch.leaving { opacity: 0; }
+.launch-brand {
+  display: grid;
+  justify-items: center;
+  transform: translateY(-5vh);
+  animation: launch-in 420ms ease-out both;
+}
+.launch-brand img { filter: drop-shadow(0 10px 22px #0e181399); }
+.launch-brand strong { margin-top: 16px; font: 650 32px/1.3 system-ui; letter-spacing: 4px; padding-left: 4px; }
+.launch-brand span { margin-top: 5px; color: #b2c6b6; font-size: 14px; letter-spacing: 6px; padding-left: 6px; }
+.launch-status { position: absolute; bottom: 10%; width: min(85%, 340px); }
+.launch-status p { margin: 14px 0 0; font-size: 13px; color: #b2c6b6; overflow-wrap: anywhere; }
+.launch-status button:not([hidden]) { margin-top: 12px; background: #d4eea2; color: #171b19; padding: 8px 18px; border-radius: 18px; }
+.launch-track { margin: auto; width: 144px; height: 3px; border-radius: 4px; background: #35443b; overflow: hidden; }
+.launch-track::after {
+  content: '';
+  display: block;
+  width: 50%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, #d4eea2, #90dbbe, transparent);
+  animation: launch-slide 1.15s ease-in-out infinite;
+}
+#launch.stalled .launch-track { display: none; }
+@keyframes launch-slide { from { transform: translateX(-100%); } to { transform: translateX(200%); } }
+@keyframes launch-in { from { opacity: 0; transform: translateY(calc(-5vh + 10px)); } }
+@media (prefers-reduced-motion: reduce) {
+  #launch, .launch-brand, .launch-track::after { animation: none; transition: none; }
+}
+@media (max-height: 430px) {
+  .launch-brand img { width: 52px; height: 52px; }
+  .launch-brand strong { font-size: 22px; margin-top: 5px; }
+  .launch-status { bottom: 4%; }
+}
+
 :root, .typography-preview {
   --text-scale: 1;
   --text-family: "Inter", "Microsoft YaHei UI", system-ui, sans-serif;
@@ -698,22 +744,33 @@ body { transition: grid-template-columns .2s ease; }
 .plaza-tool[data-action="role-import"] { --tool: #3084dd; }
 .plaza-tool[data-action="role-export"] { --tool: #8560d4; }
 .plaza-tool[data-page="shelf"] { --tool: #bd7525; }
-.plaza-tool[data-page="battle"] { --tool: #db5941; }
-.plaza-tool[data-action="werewolf-open"] { --tool: #666ede; }
-.plaza-tool[data-action="undercover-open"] { --tool: #118c97; }
-.plaza-tool[data-action="roulette-open"] { --tool: #bb5185; }
+.plaza-tool[data-id="mnjs.battle"] { --tool: #db5941; }
+.plaza-tool[data-id="mnjs.werewolf"] { --tool: #666ede; }
+.plaza-tool[data-id="mnjs.undercover"] { --tool: #118c97; }
+.plaza-tool[data-id="mnjs.roulette"] { --tool: #bb5185; }
 .plaza-tool-icon {
   display: grid;
   place-items: center;
   width: clamp(30px, 9vw, 48px);
+  flex: none;
   aspect-ratio: 1;
   border-radius: 26%;
+  overflow: hidden;
   background: var(--nav-active-bg);
   background: color-mix(in srgb, var(--tool) 14%, var(--panel));
   color: var(--tool);
   color: color-mix(in srgb, var(--tool) 78%, var(--text));
 }
 .plaza-tool-icon svg { display: block; width: 58%; height: 58%; }
+.plaza-tool-icon img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.plugin-heading { display: flex; align-items: center; gap: 12px; overflow-wrap: anywhere; }
+.plugin-heading h2, .plugin-heading p { margin: 0; }
+main[data-view="embedded-plugin"] > .page-content { display: flex; }
+#embedded-plugin { flex: 1; min-height: 360px; width: 100%; border: 0; border-radius: 12px; }
+.plugin-role-list { max-height: min(46dvh, 380px); overflow: auto; margin-top: 8px; }
+dialog .plugin-role-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 10px; margin: 0; padding: 5px 2px; }
+dialog .plugin-role-row[hidden] { display: none; }
+.plugin-role-row .portrait { width: 34px; height: 34px; }
 @media (hover: hover) {
   .plaza-tool:enabled:hover {
     background-color: var(--panel);

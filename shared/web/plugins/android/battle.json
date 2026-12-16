@@ -1,0 +1,12 @@
+{
+  "format": "mnjs-plugin",
+  "apiVersion": 1,
+  "platform": "android",
+  "id": "mnjs.battle",
+  "version": "1.0.0",
+  "order": 0,
+  "page": "battle",
+  "name": "角色卡对战",
+  "description": "选择双方角色卡，生成属性和技能后开始对战。",
+  "image": "plugins/images/battle.png"
+}

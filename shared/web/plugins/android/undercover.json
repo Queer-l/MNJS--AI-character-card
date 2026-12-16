@@ -1,0 +1,12 @@
+{
+  "format": "mnjs-plugin",
+  "apiVersion": 1,
+  "platform": "android",
+  "id": "mnjs.undercover",
+  "version": "1.0.0",
+  "order": 2,
+  "page": "undercover",
+  "name": "谁是卧底",
+  "description": "邀请角色卡参加六人推理局，支持离线游玩。",
+  "image": "plugins/images/undercover.png"
+}

@@ -74,7 +74,7 @@ function createRouletteUI({ view, call, escape, flash, openDialog, editor, canGe
           <div class="wheel-tools">
             ${control('edit', template.builtin ? '复制并编辑轮盘树' : '编辑轮盘树')}
             ${control('new-template', '新建轮盘')}
-            ${control('import', '导入 PNG')}${control('export', '导出 PNG')}
+            ${control('import', '导入模板')}${control('export', '分享模板')}
             ${template.builtin ? '' : control('delete-template', '删除轮盘', 'class="danger"')}
           </div>
         </section>
@@ -237,6 +237,27 @@ function createRouletteUI({ view, call, escape, flash, openDialog, editor, canGe
     });
   }
 
+  function previewTemplate(template) {
+    const stages = template.stages.map((stage, index) => {
+      const options = stage.options.map((option, optionIndex) => {
+        const target = stage.next?.[optionIndex];
+        const next = target === null ? '结束模拟' : target === undefined ? '' : template.stages[target].name;
+        return '<li>' + escape(option) + (next ? ' → ' + escape(next) : '') + '</li>';
+      }).join('');
+      return '<li><details' + (index === 0 ? ' open' : '') + '><summary>' + escape(stage.name) +
+        ' · ' + stage.options.length + ' 个选项</summary><ul>' + options + '</ul></details></li>';
+    }).join('');
+    const body = '<p><strong>' + escape(template.name) + '</strong> · ' + template.stages.length + ' 个轮盘</p>' +
+      '<ol>' + stages + '</ol><p class="muted">确认后会添加到自创轮盘。</p>';
+    return dialog('预览轮盘模板', body, '确认导入', async () => {
+      const entry = await call('saveRouletteTemplate', template);
+      library.template = entry;
+      library.choices.push({ id: entry.id, name: entry.name, builtin: false });
+      repaint();
+      flash('轮盘模板已导入');
+    });
+  }
+
   async function spin(button) {
     const wheel = stage();
     const form = button.form;
@@ -283,19 +304,25 @@ function createRouletteUI({ view, call, escape, flash, openDialog, editor, canGe
         flash('模拟存档已删除');
       }, true);
     },
-    import: () => dialog('导入轮盘 PNG', '<label>轮盘图片<input name="file" type="file" accept=".png,image/png" required></label>' +
-      '<p class="muted">选择带 MNJS 轮盘数据的 PNG。导入后会添加到自创轮盘。</p>', '导入', async form => {
+    import: () => dialog('导入轮盘模板',
+      '<label>模板文件<input name="file" type="file" accept=".json,.png,application/json,image/png" required></label>',
+      '预览', async form => {
       const file = form.elements.file.files[0];
-      if (!file || file.size > 8 * 1024 * 1024) throw new Error('请选择 8 MB 以内的 PNG 轮盘');
-      await call('importRoulettePng', { bytes: await file.arrayBuffer() });
-      library = await call('loadRoulette');
-      repaint();
+      if (!file || file.size > 8 * 1024 * 1024) throw new Error('请选择 8 MB 以内的 JSON 或 PNG 轮盘模板');
+      const template = await call('previewRouletteTemplate', { bytes: await file.arrayBuffer() });
+      if (editor.open && editor.contains(form)) previewTemplate(template);
     }),
-    export: async () => {
+    export: () => dialog('分享轮盘模板',
+      '<label>文件格式<select name="format"><option value="json">JSON 模板</option><option value="png">PNG 轮盘图片</option></select></label>' +
+      '<p class="muted">将保存的原文件发给对方，对方可用「导入模板」打开。</p>', '保存文件', async form => {
+      if (form.elements.format.value === 'json') {
+        if (await call('exportRouletteJson')) flash('轮盘模板已保存');
+        return;
+      }
       const canvas = view.querySelector('canvas');
       const cover = canvas ? await new Promise(resolve => canvas.toBlob(resolve, 'image/png')) : null;
       if (await call('exportRoulettePng', cover ? await cover.arrayBuffer() : null)) flash('轮盘 PNG 已保存');
-    },
+    }),
     spin,
     finish: () => dialog('结束模拟', '<p class="muted">已确认的轮次将生成章节大纲。</p>', '确认结束', async () => {
       simulation = await call('playRoulette', simulation.id, confirmed(), 'finish');

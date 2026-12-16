@@ -61,7 +61,7 @@ jobs:
           ./desktop/build.ps1
           $files = tar.exe -tf "dist/$env:ZIP"
           if ($LASTEXITCODE -ne 0) { throw 'Cannot read ZIP' }
-          foreach ($file in 'MNJS/MNJS.exe','MNJS/resources/app/package.json','MNJS/resources/shared/web/index.html','MNJS/resources/shared/web/battle-meadow.png','MNJS/resources/shared/core/battle.mjs') {
+          foreach ($file in 'MNJS/MNJS.exe','MNJS/resources/app/package.json','MNJS/resources/shared/web/index.html','MNJS/resources/shared/web/battle-meadow.png','MNJS/resources/shared/core/battle.mjs','MNJS/resources/shared/web/plugins/pc/battle.json','MNJS/resources/shared/web/plugins/games/battle-ui.js') {
             if ($files -notcontains $file) { throw "Missing $file" }
           }
           if ($files -match 'workspace\.json|role-images/|role-packs/|starter-roles|\.p12|/tests/|/\.git/') { throw 'Unexpected private or development files' }

@@ -3,17 +3,30 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' role-image:; media-src 'self' data: blob: role-audio:; connect-src 'none'; object-src 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' role-image: data:; media-src 'self' data: blob: role-audio:; frame-src mnjs-plugin:; connect-src 'none'; object-src 'none'; base-uri 'none'">
   <title>MNJS（模拟角色）</title>
   <link rel="stylesheet" href="style.css">
-  <script src="roulette-tree.js" defer></script>
-  <script src="roulette-ui.js" defer></script>
-  <script src="werewolf-ui.js" defer></script>
-  <script src="undercover-ui.js" defer></script>
-  <script src="battle-ui.js" defer></script>
+  <script src="plugins/games/roulette-tree.js" defer></script>
+  <script src="plugins/games/roulette-ui.js" defer></script>
+  <script src="plugins/games/werewolf-ui.js" defer></script>
+  <script src="plugins/games/undercover-ui.js" defer></script>
+  <script src="plugins/games/battle-ui.js" defer></script>
   <script src="ui.js" defer></script>
 </head>
 <body>
+  <section id="launch" aria-label="MNJS 启动">
+    <div class="launch-brand">
+      <img src="mnjs-icon.svg" width="88" height="88" alt="">
+      <strong>MNJS</strong>
+      <span>模拟角色</span>
+    </div>
+    <div class="launch-status">
+      <div class="launch-track" aria-hidden="true"></div>
+      <p role="status">正在载入工作台…</p>
+      <button type="button" hidden>重新加载</button>
+    </div>
+  </section>
+  <script src="launch.js"></script>
   <aside class="sidebar" id="sidebar" aria-label="侧边导航">
     <div class="sidebar-head">
       <div class="brand"><img class="brand-mark" src="mnjs-icon.svg" alt=""><div><strong>MNJS</strong><small>模拟角色</small></div></div>

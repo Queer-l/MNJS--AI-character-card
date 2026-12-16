@@ -94,10 +94,11 @@ test('角色补全优先保留草稿，失败时保留原始回复和两次响�
 });
 
 test('对话修复失败保留草稿、旧记忆和原始输出',async () => {
-  const {api,store,events,calls} = fixture({reply:'回答',shortSummary:'短',longSummary:'长'},'坏回复','仍无效');
+  const {api,store,events,calls} = fixture({reply:'回答'},'坏回复','仍无效');
   const id = api.newSession();
   api.send(id,'第一轮');
   await tick();
+  api.saveContext(id,'longSummary','长');
   api.send(id,'第二轮');
   await tick();
   const chat=store.getSession(id);

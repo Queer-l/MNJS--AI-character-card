@@ -4,8 +4,34 @@ import { chapterStrategy } from './text-strategies.mjs';
 import { roulettePresets, readTemplate, stageRoute } from './roulette-data.mjs';
 import { embedJsonInPng, extractJsonFromPng, isPng } from './formats.mjs';
 
-const pngKey = 'mnjs-roulette';
-const maxPngSize = 8 * 1024 * 1024;
+const templateFormat = 'mnjs-roulette';
+const templateVersion = 1;
+const maxFileSize = 8 * 1024 * 1024;
+
+function readSharedTemplate(file) {
+  if (!(file?.bytes instanceof ArrayBuffer) || file.bytes.byteLength > maxFileSize) {
+    throw new Error('请选择 8 MB 以内的 JSON 或 PNG 轮盘模板');
+  }
+  const bytes = new Uint8Array(file.bytes);
+  let payload;
+  if (isPng(bytes)) {
+    try {
+      payload = extractJsonFromPng(bytes, [templateFormat], '图片中没有轮盘数据');
+    } catch (error) {
+      if (error instanceof SyntaxError) throw new Error('PNG 中的轮盘数据已损坏');
+      throw error;
+    }
+  } else {
+    try {
+      payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    } catch {
+      throw new Error('无法读取轮盘模板，请选择 MNJS 导出的 JSON 或 PNG 文件');
+    }
+    if (payload?.format !== templateFormat) throw new Error('这不是 MNJS 轮盘模板');
+  }
+  if (payload?.version !== templateVersion) throw new Error('不支持此轮盘文件版本');
+  return readTemplate(payload.template);
+}
 
 function withRoute(simulation) {
   return { ...simulation, route: stageRoute(simulation.template, simulation.rounds) };
@@ -23,7 +49,7 @@ function chaptersFor(simulation) {
   });
 }
 
-export function registerRoulette(handle, { store, modelRequest, savePng, sanitizeFilename }) {
+export function registerRoulette(handle, { store, modelRequest, savePng, saveText, sanitizeFilename }) {
   const expanding = new Set();
   const getSimulation = id => {
     const simulation = store.getRoulette().simulations.find(entry => entry.id === id);
@@ -88,26 +114,19 @@ export function registerRoulette(handle, { store, modelRequest, savePng, sanitiz
       next.roulette.simulations = next.roulette.simulations.filter(item => item.id !== id);
     });
   });
-  handle('importRoulettePng', file => {
-    if (!(file?.bytes instanceof ArrayBuffer) || file.bytes.byteLength > maxPngSize) {
-      throw new Error('请选择 8 MB 以内的 PNG 轮盘');
-    }
-    let payload;
-    try {
-      payload = extractJsonFromPng(new Uint8Array(file.bytes), [pngKey], '图片中没有轮盘数据');
-    } catch (error) {
-      if (error instanceof SyntaxError) throw new Error('PNG 中的轮盘数据已损坏');
-      throw error;
-    }
-    if (payload?.version !== 1) throw new Error('不支持此轮盘文件版本');
-    return saveTemplate(payload.template);
+  handle('previewRouletteTemplate', readSharedTemplate);
+  handle('exportRouletteJson', () => {
+    if (!saveText) throw new Error('当前平台暂不支持保存轮盘 JSON');
+    const { name, stages } = read().template;
+    const payload = { format: templateFormat, version: templateVersion, template: { name, stages } };
+    return saveText(sanitizeFilename(name, '轮盘') + '.json', JSON.stringify(payload, null, 2) + '\n', 'JSON 轮盘模板', ['json']);
   });
   handle('exportRoulettePng', cover => {
     if (!savePng) throw new Error('当前平台暂不支持保存轮盘 PNG');
-    const template = read().template;
-    const png = cover instanceof ArrayBuffer && cover.byteLength <= maxPngSize ? new Uint8Array(cover) : null;
-    const bytes = embedJsonInPng(isPng(png) ? png : null, pngKey, { version: 1, template });
-    return savePng(sanitizeFilename(template.name, '轮盘') + '.png', bytes, 'PNG 轮盘', ['png']);
+    const { name, stages } = read().template;
+    const png = cover instanceof ArrayBuffer && cover.byteLength <= maxFileSize ? new Uint8Array(cover) : null;
+    const bytes = embedJsonInPng(isPng(png) ? png : null, templateFormat, { version: templateVersion, template: { name, stages } });
+    return savePng(sanitizeFilename(name, '轮盘') + '.png', bytes, 'PNG 轮盘', ['png']);
   });
 
   handle('startRoulette', input => {

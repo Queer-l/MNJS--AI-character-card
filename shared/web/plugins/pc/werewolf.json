@@ -1,0 +1,12 @@
+{
+  "format": "mnjs-plugin",
+  "apiVersion": 1,
+  "platform": "pc",
+  "id": "mnjs.werewolf",
+  "version": "1.0.0",
+  "order": 1,
+  "page": "werewolf",
+  "name": "狼人杀",
+  "description": "邀请角色卡加入狼人杀，支持本地续局。",
+  "image": "plugins/images/werewolf.png"
+}
