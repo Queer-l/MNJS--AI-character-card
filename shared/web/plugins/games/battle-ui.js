@@ -21,7 +21,7 @@ function createBattleUI({view,call,escape,flash,portrait,pageLayout,cards,profil
     <div class="duel-start">${profile ? `<div><strong>生成模型 · ${escape(profile.name)}</strong>
       <small>开局发送双方名称、简介、标签和设定。格式异常时最多追加一次模型修复，战斗在本地运行。</small></div>
       <button class="primary" data-duel="start" aria-live="polite" ${busy?'disabled':''}>${busy ? (repairing?'正在修复技能数据…':'正在生成双方技能…') : failure?'重新生成':'开始对战'}</button>`
-      : '<p>请先为我方角色配置模型。</p><button data-page="mine">前往设置</button>'}</div>
+      : '<p>请先在设置中启用全局模型。</p><button data-page="mine">前往设置</button>'}</div>
       ${failure || !profile ? `<div class="duel-start">
         <div role="status">${escape(failure)}<small>本地模式不调用模型，双方使用相同的预设属性和技能。</small></div>
         <button data-duel="local" ${busy?'disabled':''}>使用本地技能</button></div>` : ''}`;

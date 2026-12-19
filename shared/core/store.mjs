@@ -6,6 +6,7 @@
 import { readRouletteBackup, readRouletteLibrary } from './roulette-data.mjs';
 
 const formats = Object.freeze({ chat: '/chat/completions', responses: '/responses', anthropic: '/messages' });
+const supportedProfile = profile => Object.hasOwn(formats, profile.format);
 const bubbleStyles = ['classic', 'rounded', 'outline', 'plain', 'glass', 'soft'];
 const defaultMusicChoices = ['mist', 'piano', 'rain', 'none'];
 const fontSizes = ['small', 'default', 'large', 'extra-large'];
@@ -46,10 +47,12 @@ const builtinGuideTemplate = Object.freeze({
         '• 模型名称：填写供应商文档或控制台提供的模型 ID。API Key 填供应商发放的密钥。',
         '',
         '2. 启用与连通性测试',
-        '保存配置后，点击「测试」验证接口连通性。点「启用」可将它设为全局配置。角色卡也能单独指定已保存的配置，无需切换全局配置。',
+        '保存配置后，点击「测试连接」验证接口连通性。点「启用」可将它设为全局配置。每段对话也能单独指定已保存的配置，无需切换全局配置。',
         '',
         '3. 左侧栏与主题切换',
-        '可通过左上角按钮展开或收起侧栏。在「设置 → 外观与通用」可以切换应用主题。点「编辑通用设置」可调节界面字号、字体和默认聊天气泡。'
+        '可通过左上角按钮展开或收起侧栏。在「设置 → 外观与通用」可以切换应用主题。点「编辑通用设置」可调节界面字号、字体和默认聊天气泡。',
+        '在「通用提示词」中可新增多套提示词。「保存」保留备用，「保存并使用」或列表中的「使用」会切换全局提示词。「停用」保留已保存的内容。',
+        '在对话输入框下方点击「＋ → 通用提示词」，可跟随全局、单独选择一套预设或仅在这段对话中停用。保存后从下一次发送或重新生成起生效。'
       ].join('\n')
     },
     {
@@ -66,9 +69,9 @@ const builtinGuideTemplate = Object.freeze({
         '3. 导入和导出',
         '在「应用广场」点「导入角色卡」可选用兼容的 PNG 或 JSON 文件，例如 SillyTavern Character Card V2。导出时点「导出角色卡」，输入角色名筛选，选中角色后点「保存 PNG」。',
         '',
-        '4. 为角色卡选择 AI 配置',
-        '在「设置 → 模型配置」新增配置。创建或编辑角色卡时，在「AI 配置」中选择已保存的配置，或选择「跟随全局」。抽卡和补全使用当前选择。保存后，该角色的新旧对话、重新生成和狼人杀都会使用此配置。',
-        '未启用全局配置时，已单独指定配置的角色仍可调用模型。删除指定配置后，相关角色自动跟随全局。普通对话、小说润色和随机转生使用全局配置。'
+        '4. 为对话选择 AI 配置',
+        '在「设置 → 模型配置」中保存配置。进入对话，点击输入框下方的「＋ → AI 配置」，可为这段对话单独选择模型。发送、重新生成和记忆整理都会使用它。同一角色的其他对话不受影响。',
+        '新对话默认跟随全局，分出的对话会继承原选择。未启用全局配置时仍可使用单独指定的模型。删除指定配置后，相关对话改为跟随全局。抽卡、补全和小说润色使用全局配置。'
       ].join('\n')
     },
     {
@@ -142,7 +145,7 @@ const builtinGuideTemplate = Object.freeze({
         '• 经济模式：每轮讨论按 AI 配置分组，每组请求一次。模型会收到本组的角色名、部分设定、发言意向和近期公开记录。夜间行动和选票由本机决定。',
         '• 沉浸模式：按座位分别请求，每个角色只拿到自己的设定、身份与私有线索，以及公开座位、记录和此前的发言。夜间由相应角色独立行动。两名狼人均为电脑角色时，一名提议，另一名决定。你是存活狼人时，仍由你决定狼队目标。',
         '投票时，沉浸模式下的角色同时独立提交选票，全部提交后才公布。比如 5 名电脑角色都在场时，讨论和投票各需 5 次请求，夜间行动还会额外请求，用量和等待时间都会增加。',
-        '两种模式都优先使用角色卡指定的 AI 配置。跟随全局的角色和补位居民使用全局配置。格式异常时先在本机校正，仍不符合要求时每次请求最多追加一次模型修复。没有可用配置或回复失败时由本机补齐。公开发言可被同桌其他角色使用的模型看到。每局模式会随进度保存。',
+        '两种模式都沿用旧版角色卡已指定的 AI 配置，其他角色和补位居民使用全局配置。对话中的模型选择不影响游戏。格式异常时先在本机校正，仍不符合要求时每次请求最多追加一次模型修复。没有可用配置或回复失败时由本机补齐。公开发言可被同桌其他角色使用的模型看到。每局模式会随进度保存。',
         '',
         '5. 观战、结算与续局',
         '出局后可继续观战。狼人全部出局则好人获胜，狼人人数达到在场人数的一半则狼人获胜。第十轮投票后仍未分胜负则平局。结算时会公开全部身份。',
@@ -227,6 +230,40 @@ function endpoint(format, address, full) {
   return url.origin + (path.endsWith(formats[format]) ? path : path + formats[format]);
 }
 
+const chatOptionValues = {
+  reasoningEffort: ['auto', 'none', 'low', 'medium', 'high'],
+  replyFormat: ['json', 'text'],
+  showStats: ['off', 'on']
+};
+
+// 缺省项在对话中继承所选模型的设置，模型未设置时沿用旧版行为。
+export function readChatOptions(input = {}) {
+  const options = {};
+  for (const [key, allowed] of Object.entries(chatOptionValues)) {
+    const value = input?.[key];
+    if (value == null || value === '') continue;
+    if (!allowed.includes(value)) throw new Error('无效的对话生成设置');
+    options[key] = value;
+  }
+  return options;
+}
+
+// 旧会话没有 profileId。显式 null 表示跟随全局，重启或恢复备份时不能重新绑定。
+function normalizeProfiles({ profiles, roles, sessions }) {
+  const valid = new Set(profiles.map(profile => profile.id));
+  const legacy = new Map();
+  for (const role of roles) {
+    if (valid.has(role.profileId)) legacy.set(role.id, role.profileId);
+    else delete role.profileId;
+  }
+  for (const session of sessions) {
+    if (session.chatOptions) session.chatOptions = readChatOptions(session.chatOptions);
+    const id = Object.hasOwn(session, 'profileId') ? session.profileId : legacy.get(session.character?.id);
+    session.profileId = valid.has(id) ? id : null;
+    if (session.character) delete session.character.profileId;
+  }
+}
+
 /**
  * 基于平台无关的读写与加解密适配器创建工作区 Store。
  * @param {{ read: () => string|null, write: (content: string) => void }} storage 持久化读写适配器
@@ -237,6 +274,9 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   const saved = storage.read();
   let data = saved === null ? { profiles: [], activeId: null, sessions: [] } : JSON.parse(saved);
   data.roles ??= [];
+  normalizeProfiles(data);
+  // 保留已停用格式的本地记录和对话绑定，避免把历史消息自动转给其他模型。
+  if (data.activeId && !data.profiles.some(p => p.id === data.activeId && supportedProfile(p))) data.activeId = null;
   data.deletedRoleSources ??= [];
   data.books ??= [];
   data.roulette = { ...readRouletteLibrary(data.roulette), simulations: data.roulette?.simulations ?? [] };
@@ -251,6 +291,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   };
   data.activePersonaId ??= null;
   data.general = { ...defaultGeneral, ...data.general, reader: { ...defaultReader, ...data.general?.reader } };
+  normalizePrompts(data.general, data.sessions);
   ensureBuiltinGuide(data.books);
 
   function update(change) {
@@ -264,6 +305,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   function getProfile(id) {
     const profile = data.profiles.find(item => item.id === id);
     if (!profile) throw new Error('配置不存在');
+    if (!supportedProfile(profile)) throw new Error('原模型接口已停用，请在对话工具栏中重新选择 AI 配置');
     return profile;
   }
 
@@ -274,7 +316,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       ...workspace,
       general: { ...generalPublic, hasTtsKey: Boolean(ttsSecret) },
       books: data.books.map(({ chapters, ...book }) => ({ ...book, chapterCount: chapters.length })),
-      profiles: data.profiles.map(({ secret, ...profile }) => ({ ...profile, hasApiKey: Boolean(secret) }))
+      profiles: data.profiles.filter(supportedProfile).map(({ secret, ...profile }) => ({ ...profile, hasApiKey: Boolean(secret) }))
     };
   }
 
@@ -286,6 +328,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     const model = field(input.model, '模型名称', 200);
     const address = field(input.address, '供应商地址', 2048);
     const url = endpoint(format, address, full);
+    const chatOptions = readChatOptions(input.chatOptions ?? previous?.chatOptions);
     const key = field(input.key ?? '', 'API Key', 4096, false);
     if (/[\u0000-\u001f\u007f]/.test(key)) throw new Error('API Key 不能包含控制字符');
     if (!key && (!previous?.secret || previous.format !== format || previous.address !== address || previous.url !== url)) {
@@ -295,7 +338,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       throw new Error('系统密钥存储不可用，无法保存 API Key');
     }
     const secret = key ? encryption.encrypt(key) : previous.secret;
-    const profile = { id: previous?.id ?? randomUUID(), name, model, format, address, full, url, secret };
+    const profile = { id: previous?.id ?? randomUUID(), name, model, format, address, full, url, secret, chatOptions };
     update(next => {
       if (previous) next.profiles[next.profiles.findIndex(item => item.id === profile.id)] = profile;
       else next.profiles.push(profile);
@@ -316,6 +359,92 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     return role?.profileId || data.activeId;
   }
 
+  function sessionProfileId(id) {
+    return getSession(id).profileId ?? data.activeId;
+  }
+
+  // 通用设置仍以 prompt 为生效文本，预设正文唯一，旧版工作区也能按正文恢复选中项。
+  function normalizePrompts(general, sessions = []) {
+    const prompts = [];
+    const ids = new Map();
+    const texts = new Map();
+    const names = new Set();
+    function uniqueName(base) {
+      let name = base;
+      for (let n = 2; names.has(name); n++) {
+        const suffix = ` (${n})`;
+        name = base.slice(0, 80 - suffix.length) + suffix;
+      }
+      names.add(name);
+      return name;
+    }
+    for (const item of Array.isArray(general.promptPresets) ? general.promptPresets : []) {
+      const text = field(item?.text, '通用提示词', 24000);
+      const id = field(item.id, '提示词编号', 80);
+      if (ids.has(id)) throw new Error('提示词编号重复');
+      // 合并备份时，相同正文可能来自不同的预设编号。
+      ids.set(id, texts.get(text) ?? id);
+      if (texts.has(text)) continue;
+      prompts.push({ id, name: uniqueName(field(item.name, '提示词名称', 80)), text });
+      texts.set(text, id);
+    }
+    general.prompt = field(general.prompt ?? '', '通用提示词', 24000, false);
+    if (general.prompt && !texts.has(general.prompt)) {
+      const name = uniqueName(general.prompt.split(/[\r\n]/, 1)[0].slice(0, 32).trim());
+      prompts.push({ id: randomUUID(), name, text: general.prompt });
+    }
+    general.promptPresets = prompts;
+    for (const session of sessions) {
+      const id = session.promptPresetId;
+      session.promptPresetId = id === '' ? '' : ids.get(id) ?? null;
+    }
+  }
+
+  // null 跟随全局，空字符串仅在当前对话停用，其他值引用已保存的预设。
+  function setSessionPrompt(id, presetId) {
+    if (presetId !== null && presetId !== '' && !data.general.promptPresets.some(p => p.id === presetId)) {
+      throw new Error('提示词不存在，请重新选择');
+    }
+    editSession(id, session => { session.promptPresetId = presetId; });
+  }
+
+  function savePromptPreset(input) {
+    const name = field(input.name, '提示词名称', 80);
+    const text = field(input.text, '通用提示词', 24000);
+    const id = input.id || randomUUID();
+    update(({ general }) => {
+      const presets = general.promptPresets;
+      const previous = presets.find(p => p.id === id);
+      if (input.id && !previous) throw new Error('提示词不存在');
+      if (presets.some(p => p.id !== id && p.name === name)) throw new Error('提示词名称已存在，请换个名称');
+      if (presets.some(p => p.id !== id && p.text === text)) throw new Error('相同的提示词已保存，请直接使用');
+      if (input.activate === true || previous?.text === general.prompt) general.prompt = text;
+      if (previous) Object.assign(previous, { name, text });
+      else presets.push({ id, name, text });
+    });
+    return id;
+  }
+
+  function activatePromptPreset(id) {
+    update(({ general }) => {
+      const preset = general.promptPresets.find(p => p.id === id);
+      if (id !== null && !preset) throw new Error('提示词不存在');
+      general.prompt = preset?.text ?? '';
+    });
+  }
+
+  function deletePromptPreset(id) {
+    update(({ general, sessions }) => {
+      const index = general.promptPresets.findIndex(p => p.id === id);
+      if (index < 0) throw new Error('提示词不存在');
+      const [deleted] = general.promptPresets.splice(index, 1);
+      if (general.prompt === deleted.text) general.prompt = '';
+      for (const session of sessions) {
+        if (session.promptPresetId === id) session.promptPresetId = null;
+      }
+    });
+  }
+
   function saveGeneral(input) {
     const ttsMode = input.ttsMode === 'api' ? 'api' : 'system';
     const ttsUrl = field(input.ttsUrl ?? '', 'TTS 接口地址', 2048, false);
@@ -332,7 +461,8 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     }
 
     const settings = {
-      prompt: field(input.prompt ?? '', '通用提示词', 24000, false),
+      prompt: input.prompt ?? data.general.prompt,
+      promptPresets: data.general.promptPresets,
       minReply: replyLimit(input.minReply, '最小回复字数'),
       maxReply: replyLimit(input.maxReply, '最大回复字数'),
       assistantBubble: input.assistantBubble ?? data.general.assistantBubble,
@@ -360,6 +490,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     if (settings.minReply !== null && settings.maxReply !== null && settings.minReply > settings.maxReply) {
       throw new Error('最小回复字数不能大于最大回复字数');
     }
+    normalizePrompts(settings);
     update(next => { next.general = settings; });
   }
 
@@ -453,8 +584,6 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
 
   function saveRole(input) {
     const previous = input.id ? getRole(input.id) : null;
-    const profileId = input.profileId === undefined ? previous?.profileId ?? null : input.profileId || null;
-    if (profileId) getProfile(profileId);
     const alternateGreetings = input.alternateGreetings === undefined
       ? previous?.alternateGreetings ?? []
       : readGreetings(input.alternateGreetings);
@@ -470,7 +599,8 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     const role = {
       id: previous?.id ?? randomUUID(),
       name: field(input.name, '角色名称', 60),
-      profileId,
+      // 仅旧版游戏仍需读取原有绑定。
+      ...(previous?.profileId ? { profileId: previous.profileId } : {}),
       description: field(input.description ?? '', '角色简介', 500, false),
       prompt: field(input.prompt, '角色设定', 24000),
       greeting: field(input.greeting ?? '', '开场白', 4000, false),
@@ -523,11 +653,10 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
 
   function newSession(roleId, options = {}) {
     const now = Date.now();
-    const session = { id: randomUUID(), messages: [], draft: '', updatedAt: now };
+    const session = { id: randomUUID(), profileId: null, promptPresetId: null, messages: [], draft: '', updatedAt: now };
     if (roleId !== undefined && roleId !== null) {
       const role = getRole(roleId);
       const character = structuredClone(role);
-      // 对话保留角色快照，模型则始终读取当前角色卡的绑定。
       delete character.profileId;
       const gIndex = Number(options?.greetingIndex ?? 0);
       if (Number.isInteger(gIndex) && gIndex > 0 && character.alternateGreetings?.[gIndex - 1]) {
@@ -589,14 +718,9 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
         delete next.werewolf;
         delete next.undercover;
       }
-      if (Array.isArray(backup.roles)) {
-        const validIds = new Set(next.profiles.map(profile => profile.id));
-        next.roles = mergeById(next.roles, backup.roles);
-        for (const role of next.roles) {
-          if (!validIds.has(role.profileId)) role.profileId = null;
-        }
-      }
+      if (Array.isArray(backup.roles)) next.roles = mergeById(next.roles, backup.roles);
       if (Array.isArray(backup.sessions)) next.sessions = mergeById(next.sessions, backup.sessions);
+      normalizeProfiles(next);
       if (Array.isArray(backup.books)) next.books = mergeById(next.books, backup.books);
       if (backup.roulette !== undefined) {
         const roulette = readRouletteBackup(backup.roulette);
@@ -612,13 +736,16 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       if (mode === 'replace' && backup.activePersonaId !== undefined) next.activePersonaId = backup.activePersonaId;
       if (backup.general && typeof backup.general === 'object') {
         const { ttsSecret: _ignored, ...incomingGeneral } = backup.general;
+        const incomingPrompts = Array.isArray(incomingGeneral.promptPresets) ? incomingGeneral.promptPresets : [];
         next.general = {
           ...next.general,
           ...incomingGeneral,
+          promptPresets: mergeById(next.general.promptPresets, incomingPrompts),
           ttsSecret: next.general.ttsSecret,
           reader: { ...defaultReader, ...next.general.reader, ...incomingGeneral.reader }
         };
       }
+      normalizePrompts(next.general, next.sessions);
     });
   }
 
@@ -640,7 +767,8 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       ? source : latestMemory(messages);
     const session = {
       id: randomUUID(), messages, draft: selected?.role === 'user' ? selected.text : '', updatedAt: Date.now(),
-      character: source.character, persona: source.persona, prePrompt: source.prePrompt,
+      character: source.character, persona: source.persona, prePrompt: source.prePrompt, profileId: source.profileId,
+      promptPresetId: source.promptPresetId, chatOptions: source.chatOptions,
       shortSummary: context?.shortSummary, longSummary: context?.longSummary,
       summaryCoveredMessages: context?.summaryCoveredMessages ?? 0
     };
@@ -686,8 +814,8 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     getRoulette: () => data.roulette, getWerewolf: () => data.werewolf,
     getPlugins: platform => data.plugins[platform],
     getRemovedBundledPlugins: platform => data.removedBundledPlugins[platform],
-    getUndercover: () => data.undercover, roleProfileId, newId: randomUUID,
-    savePersona, deletePersona, activatePersona,
+    getUndercover: () => data.undercover, roleProfileId, sessionProfileId, newId: randomUUID,
+    savePersona, deletePersona, activatePersona, savePromptPreset, activatePromptPreset, deletePromptPreset, setSessionPrompt,
     saveContext, getRole, saveRole, deleteRole, newSession, getSession, branchSession, editSession,
     getBook, addBook, editBook, deleteBook, setListingFlag, saveSessionDetails,
     referencedImageKeys, referencedAudioKeys, exportBackupData, importBackupData

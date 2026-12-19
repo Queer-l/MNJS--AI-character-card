@@ -62,6 +62,45 @@ test('前台只请求正文，四轮后独立整理，忙时继续聊天且覆�
   await finish(1);
 });
 
+test('切换模型只取消当前对话的旧总结，迟到的结果不会写入', async () => {
+  const { api, id, send, jobs, finish, chat, store, calls } = setup({ summaryRounds: 1 });
+  api.saveProfile({ name: '备用', model: 'N', key: 'test', address: 'https://example.invalid', format: 'chat' });
+  const other = api.newSession();
+  const [a, b] = api.load().profiles;
+  await send('第一段');
+  api.send(other, '第二段');
+  await tick();
+  api.setSessionProfile(id, a.id);
+  assert.ok(!jobs[0].cancelled);
+  api.setSessionProfile(id, b.id);
+  assert.ok(jobs[0].cancelled);
+  assert.ok(!jobs[1].cancelled);
+  await finish(0);
+  await finish(1);
+  assert.equal(chat().shortSummary, undefined);
+  assert.equal(store.getSession(other).shortSummary, '短1');
+  api.summarizeNow(id);
+  assert.equal(calls.at(-1).model, 'N');
+  await finish(2);
+  assert.equal(chat().shortSummary, '短2');
+});
+
+test('切换全局配置时，固定使用原模型的对话继续整理记忆', async () => {
+  const { api, id, send, jobs, finish, chat } = setup({ summaryRounds: 1 });
+  api.saveProfile({ name: '备用', model: 'N', key: 'test', address: 'https://example.invalid', format: 'chat' });
+  const [a, b] = api.load().profiles;
+  api.setSessionProfile(id, a.id);
+  await send('指定模型');
+  api.send(api.newSession(), '跟随全局');
+  await tick();
+  api.activateProfile(b.id);
+  assert.ok(!jobs[0].cancelled);
+  assert.ok(jobs[1].cancelled);
+  await finish(0);
+  await finish(1);
+  assert.equal(chat().shortSummary, '短0');
+});
+
 test('关闭自动总结、零保留轮次、失败重试和手动编辑',async()=>{
   const {api,id,send,chat,jobs,calls,finish}=setup({summaryRounds:0,recentRounds:0});
   await send('第一轮');

@@ -87,7 +87,7 @@ function readImageBytes(key) {
   return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
 }
 
-function ballArenaPortrait(role) {
+function pluginRolePortrait(role) {
   const key = role.cover?.key;
   if (typeof key !== 'string') return null;
   try {
@@ -303,7 +303,7 @@ if (!app.requestSingleInstanceLock()) {
       store, modelRequest, saveImage, saveAudio, saveText, saveBinary,
       readImageBytes, writeImageBytes, cleanupUnusedImages, cleanupUnusedAudio, ttsRequest, notify,
       plugins: {
-        platform: 'pc', bundled,
+        platform: 'pc', bundled, rolePortrait: pluginRolePortrait,
         launch: plugin => plugin.id === 'ball-arena.pc'
           ? embedPlugin(plugin)
           : openPluginWindow(window, plugin)
@@ -315,7 +315,7 @@ if (!app.requestSingleInstanceLock()) {
       if (!isEmbeddedPluginURL(url) || !Array.isArray(roleIds) || roleIds.length < 3 || roleIds.length > 5) {
         throw new Error('请从球球大战中选择 3 至 5 张角色卡');
       }
-      return roleIds.map(id => ballArenaPortrait(store.getRole(id)));
+      return roleIds.map(id => pluginRolePortrait(store.getRole(id)));
     });
     window = new BrowserWindow({
       title: 'MNJS（模拟角色）',

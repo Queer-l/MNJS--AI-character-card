@@ -51,8 +51,12 @@ function readPackage(file, platform) {
   const id = field(manifest.id, '插件 ID', 100);
   if (!/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(id)) throw new Error('插件 ID 只能使用小写字母、数字、点和连字符');
   if (id.startsWith('mnjs.')) throw new Error('官方插件随 MNJS 安装包提供');
+  if (manifest.rolePicker !== undefined && (manifest.rolePicker !== 'single' || id === 'ball-arena.pc')) {
+    throw new Error('插件角色选择器配置无效');
+  }
   return {
     platform, id,
+    ...(manifest.rolePicker ? { rolePicker: manifest.rolePicker } : {}),
     name: field(manifest.name, '插件名称', 80),
     version: field(manifest.version, '插件版本', 32),
     description: field(manifest.description ?? '', '插件说明', 300, false),
@@ -61,18 +65,21 @@ function readPackage(file, platform) {
   };
 }
 
-function pluginInfo({ platform, id, name, version, description, image = 'mnjs-icon.svg' }) {
-  return { platform, id, name, version, description, image };
+function pluginInfo({ platform, id, name, version, description, image = 'mnjs-icon.svg', rolePicker }) {
+  return { platform, id, name, version, description, image, ...(rolePicker ? { rolePicker } : {}) };
 }
 
-function pluginDocument(html) {
+function pluginDocument(html, card) {
+  const selection = card
+    ? `<script type="application/json" id="mnjs-role">${JSON.stringify(card).replaceAll('<', '\\u003c')}</script>`
+    : '';
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; form-action 'none'; base-uri 'none'">
-    <title>MNJS 插件</title></head><body>${html}</body></html>`;
+    <title>MNJS 插件</title></head><body>${selection}${html}</body></html>`;
 }
 
-export function registerPlugins(handle, { store, platform, launch, bundled = [] }) {
+export function registerPlugins(handle, { store, platform, launch, bundled = [], rolePortrait }) {
   const official = new Map(bundled
     .filter(plugin => plugin?.format === 'mnjs-plugin' && plugin.apiVersion === 1 && plugin.platform === platform &&
       typeof plugin.page === 'string' && /^[a-z-]+$/.test(plugin.page) && plugin.id === 'mnjs.' + plugin.page)
@@ -101,10 +108,25 @@ export function registerPlugins(handle, { store, platform, launch, bundled = [] 
     store.update(next => { next.plugins[platform].push(plugin); });
     return pluginInfo(plugin);
   });
-  handle('openPlugin', id => {
+  async function launchSelected(plugin, roleId) {
+    if (typeof roleId !== 'string' || !roleId) throw new Error('请选择一张角色卡');
+    const role = store.getRole(roleId);
+    const card = {
+      name: role.name, description: role.description ?? '', tags: role.tags ?? [],
+      prompt: (role.prompt ?? '').slice(0, 2400), portrait: await rolePortrait?.(role) ?? null
+    };
+    const document = pluginDocument(plugin.html, card);
+    if (new TextEncoder().encode(document).length > maxPackageBytes) {
+      throw new Error('选卡后的插件页面超过 256 KB，请精简插件包');
+    }
+    return launch({ ...pluginInfo(plugin), document });
+  }
+
+  handle('openPlugin', (id, roleId) => {
     const bundledPlugin = official.get(id);
     if (bundledPlugin && !isRemoved(id)) return { page: bundledPlugin.page };
     const plugin = get(id);
+    if (plugin.rolePicker === 'single') return launchSelected(plugin, roleId);
     return launch({ ...pluginInfo(plugin), document: pluginDocument(plugin.html) });
   });
   handle('uninstallPlugin', id => {

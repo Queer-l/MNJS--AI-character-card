@@ -1,3 +1,14 @@
+// 一些兼容服务将思考内容包在正文开头；流式预览也不能提前显示该部分。
+export function plainReplyText(raw) {
+  let text = raw.trimStart();
+  while (text.startsWith('<think>')) {
+    const end = text.indexOf('</think>');
+    if (end < 0) return '';
+    text = text.slice(end + 8).trimStart();
+  }
+  return '<think>'.startsWith(text) ? '' : text;
+}
+
 /**
  * 从尚未完整的流式 JSON 片段中增量提取并反转义 "reply" 字段文本，用于前端打字机实时展示。
  * @param {string} raw 已累积的模型原始输出文本

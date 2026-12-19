@@ -3,7 +3,7 @@ import { createWorkspace } from './core/workspace.mjs';
 import { fromBase64, toBase64 } from './core/formats.mjs';
 import bundled from './core/android-plugins.mjs';
 
-import { extractStreamingReply } from './core/stream-reply.mjs';
+import { extractStreamingReply, plainReplyText } from './core/stream-reply.mjs';
 
 function initializePlatform() {
   const native = window.DZMMNative;
@@ -41,25 +41,29 @@ function initializePlatform() {
     if (!pending) return;
     requests.delete(id);
     if (response.error) pending.reject(new Error(response.error));
-    else pending.resolve(response.value);
+    else {
+      if (Number.isSafeInteger(response.outputTokens) && response.outputTokens >= 0) pending.usage.outputTokens = response.outputTokens;
+      pending.resolve(response.value);
+    }
   };
 
   window.dzmmModelDelta = (id, chunk) => {
     const pending = requests.get(id);
     if (!pending?.onDelta) return;
     pending.raw += chunk;
-    const reply = extractStreamingReply(pending.raw);
+    const reply = pending.plain ? plainReplyText(pending.raw) : extractStreamingReply(pending.raw);
     if (reply && reply !== pending.last) pending.onDelta(pending.last = reply);
   };
 
   function modelRequest(payload, timeout, onDelta) {
     const id = crypto.randomUUID();
+    const usage = {};
     const result = new Promise((resolve, reject) => {
-      requests.set(id, { resolve, reject, onDelta, raw: '' });
+      requests.set(id, { resolve, reject, onDelta, usage, plain: payload.plainReply, raw: '' });
       try { native.model(id, JSON.stringify({ ...payload, previewReply: !!onDelta }), timeout); }
       catch (error) { requests.delete(id); reject(error); }
     });
-    return { result, cancel: () => native.cancel(id) };
+    return { result, usage, cancel: () => native.cancel(id) };
   }
 
   function saveFile(startSave) {
@@ -82,6 +86,24 @@ function initializePlatform() {
     });
   }
 
+  async function rolePortrait(role) {
+    const key = role.cover?.key;
+    if (typeof key !== 'string') return null;
+    const image = new Image();
+    if (/^preset:avatars\/[a-z-]+\.svg$/.test(key)) image.src = '/presets/' + key.slice(7);
+    else if (/^[a-f0-9]{64}\.(png|jpg)$/.test(key)) image.src = '/role-images/' + key;
+    else return null;
+    try {
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      const scale = Math.min(1, 160 / Math.max(image.naturalWidth, image.naturalHeight));
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/jpeg', 0.8);
+    } catch { return null; }
+  }
+
   let listener;
   const workspace = createWorkspace({
     store, modelRequest, saveImage,
@@ -89,7 +111,7 @@ function initializePlatform() {
     saveRolePng: (filename, bytes) => saveFile(() => native.saveRolePng(filename, toBase64(bytes))),
     readImageBytes: key => fromBase64(access('readImage', key)),
     notify: update => listener?.(update),
-    plugins: { platform: 'android', bundled, launch: plugin => native.openPlugin(plugin.name, plugin.document) }
+    plugins: { platform: 'android', bundled, rolePortrait, launch: plugin => native.openPlugin(plugin.name, plugin.document) }
   });
   const actions = {
     pluginPlatform: 'android',

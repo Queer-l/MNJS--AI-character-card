@@ -1,0 +1,110 @@
+* { box-sizing: border-box; }
+:root { color-scheme: dark; font: 14px/1.5 "Microsoft YaHei UI",system-ui,sans-serif; color: #fcf1d9; background: #101c1a; }
+body,h1,h2,h3,p { margin: 0; }
+main { max-width: 1150px; margin: auto; padding: 14px 18px; }
+button, input { font: inherit; background: #21433b; color: inherit; border: 1px solid #b2cfb436; border-radius: 9px; padding: 8px 12px; }
+button { cursor: pointer; white-space: nowrap; }
+button:disabled { opacity: .5; cursor: default; }
+button:enabled:hover { background: #32584a; }
+.tea-header,.actions,footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tea-header { justify-content: space-between; margin-bottom: 12px; }
+.portrait { display: grid; place-items: center; overflow: hidden; flex: none; background: #2e5247; font-size: 1.35rem; }
+.portrait img { width: 100%; height: 100%; object-fit: cover; min-height: 0; }
+.notice { color: #aac2b9; text-align: center; margin-top: 15px; font-size: 13px; }
+dialog { width: min(465px,95%); max-height: 90vh; background: #152d29; color: inherit; border: 1px solid #567365; border-radius: 14px; padding: 20px; }
+dialog::backdrop { background: #0009; }
+dialog label { display: grid; gap: 4px; margin: 12px 0; }
+dialog input { width: 100%; min-width: 0; }
+dialog footer { justify-content: flex-end; margin-top: 14px; }
+dialog [role=status] { color: #ffd098; }
+.tea-header h1, .tea h1, .tea h2, .tea h3 { font-family: 'Noto Serif SC','Songti SC',serif; font-weight: 700; letter-spacing: .08em; }
+.tea-header h1 { font-size: 1.45rem; }
+.tea { --gold: #f6cd8b; --tea: #142d2a; --seam: #b3d3b425; --text: #fcf1d9; --muted: #b7c9bb;
+  color: var(--text); font-variant-numeric: tabular-nums; container-type: inline-size; }
+.tea button { color: var(--text); background: #21433b; border: 1px solid #b2cfb436; font-weight: 500; }
+.tea button:hover:enabled { background: #32584a; }
+.tea .tea-gold { color: #35210f; background: linear-gradient(115deg,#ffe1ac,#efb76d); padding: 11px 24px; border: 0; font-size: 1.1rem; font-weight: 700; }
+.tea .tea-gold:hover:enabled { background: #ffe4b1; }
+.tea p, .tea label { font-size: .94rem; color: var(--muted); line-height: 1.65; }
+.tea-banner { background: linear-gradient(90deg,#052b2bd9,transparent 75%), var(--scene) center 48% / cover;
+  border-radius: 19px 19px 0 0; padding: 26px 34px; min-height: clamp(156px,22vh,240px);
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; }
+.tea-banner small { color: #ffe1a7; letter-spacing: .16em; font-size: 1rem; font-weight: 600; }
+.tea-banner h2 { font-size: 2.25rem; margin: 4px 0; }
+.tea-banner p { color: #fff9eb; font-size: 1.05rem; max-width: 58%; text-shadow: 0 1px 4px #082322; }
+.tea-sales { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; margin: 20px 0; }
+.tea-account, .tea-owner, .tea-line, .tea-qty, .tea-meters { display: flex; align-items: center; gap: 12px; }
+.tea section, .tea-account { border-radius: 16px; background: var(--tea); border: 1px solid var(--seam); padding: 20px; }
+.tea strong { font-size: 1.12rem; }
+.tea svg { width: 48px; flex: none; display: block; }
+.tea-account { border-radius: 0 0 19px 19px; padding: 15px 24px; gap: 24px; }
+.tea-owner { flex: 1; min-width: 0; }
+.tea-owner .portrait { border-radius: 50%; width: 54px; height: 54px; border: 2px solid #d0af79; }
+.tea-owner .portrait-image { object-position: center 20%; }
+.tea-owner strong { overflow-wrap: anywhere; }
+.tea-owner b, .tea-meters strong, .tea-line b, .tea-demand { color: var(--gold); }
+.tea-owner button { padding: 6px 12px; font-size: .9rem; margin-left: auto; }
+.tea-meters { flex: .88; gap: 22px; color: var(--muted); font-size: .95rem; }
+.tea-meters > div { flex: 1; }
+.tea-meters strong { padding-left: 4px; font-size: 1.4rem; }
+.tea progress { display: block; width: 100%; height: 6px; border: 0; margin-top: 4px; }
+.tea progress::-webkit-progress-bar { background: #071f1d; border-radius: 6px; }
+.tea progress::-webkit-progress-value { background: var(--gold); border-radius: 6px; }
+.tea-meters div + div progress::-webkit-progress-value { background: #87ccb1; }
+.tea-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 16px; margin-top: 16px; }
+.tea h3 { font-size: 1.3rem; }
+.tea-line { justify-content: space-between; flex-wrap: wrap; color: #f9e7c5; }
+.tea-row { display: grid; grid-template-columns: auto 1fr auto auto; gap: 14px; align-items: center; padding-block: 12px; border-bottom: 1px solid var(--seam); }
+.tea-qty { gap: 6px; }
+.tea-qty b { min-width: 2ch; text-align: center; }
+.tea-qty button { padding: 0; width: 34px; height: 34px; font-size: 17px; }
+.tea .tea-note { margin-top: 12px; }
+.tea-styles { display: flex; gap: 6px; margin: 18px 0 8px; }
+.tea-styles button { flex: 1; }
+.tea-styles [aria-pressed="true"] { background: #455438; color: #ffdda1; border-color: #d8b473; }
+.tea .tea-link { color: #a0dcc6; border: none; background: transparent; padding: 4px; }
+.tea label { display: flex; align-items: center; margin-top: 12px; gap: 6px; cursor: pointer; }
+.tea label input { width: 17px; height: 17px; accent-color: #e9c181; margin: 0; }
+.tea-bill { border-top: 1px solid var(--seam); padding: 18px 0 14px; margin-top: 16px; }
+.tea-grid .tea-gold { width: 100%; }
+.tea-result { margin-top: 16px; }
+.tea-sales > div { background: #ffffff07; border-radius: 10px; padding: 16px; text-align: center; }
+.tea-sales svg { margin: 0 auto 8px; }
+.tea-help p { line-height: 1.7; margin: 9px 0; }
+@container (min-width: 741px) and (max-width: 900px) {
+  .tea section { padding: 14px; }
+  .tea-row { gap: 8px; padding-block: 9px; }
+  .tea-row svg { width: 40px; }
+  .tea-account { padding: 10px 18px; }
+  .tea-banner { min-height: 132px; padding-block: 15px; }
+}
+@container (max-width: 740px) {
+  .tea-grid { grid-template-columns: 1fr; gap: 12px; }
+  .tea-account { flex-direction: column; align-items: stretch; gap: 10px; padding: 14px 16px; }
+  .tea-banner { padding: 20px; background-position: 65% center; }
+  .tea section { padding: 16px; }
+}
+@container (max-width: 530px) {
+  .tea-banner { background-image: linear-gradient(90deg,#052625ed,#09282a66 65%,transparent), var(--scene); }
+  .tea-banner p { max-width: 84%; font-size: .96rem; }
+  .tea-banner h2 { font-size: 1.75rem; }
+  .tea svg { width: 36px; }
+  .tea-row { grid-template-columns: auto 1fr auto; gap: 2px 10px; }
+  .tea-row svg, .tea-qty { grid-row: span 2; }
+  .tea-demand { grid-column: 2; grid-row: 2; font-size: .9rem; }
+  .tea-qty { grid-column: 3; grid-row: 1/3; }
+  .tea-meters, .tea-owner { gap: 8px; }
+  .tea-owner .portrait { width: 42px; height: 42px; }
+  .tea-owner button { padding-inline: 7px; }
+  .tea-sales { grid-template-columns: 1fr; gap: 6px; }
+  .tea-sales > div { display: flex; align-items: center; gap: 7px; padding: 9px; }
+  .tea-sales svg { margin: 0; }
+  .tea-sales p { margin-left: auto; }
+  .tea-sales strong { font-size: .95rem; }
+}
+@media (max-width: 640px) {
+  main { padding: 10px; }
+  .tea-header button { padding: 7px 9px; }
+  .tea-header h1 { font-size: 1.14rem; }
+  .page-header.tea-header { gap: 4px; }
+}

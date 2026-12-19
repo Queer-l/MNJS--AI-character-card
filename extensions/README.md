@@ -7,6 +7,7 @@
 | 插件 | 平台 | 说明 |
 | --- | --- | --- |
 | [球球大战](ball-arena/球球大战-PC.json) | Windows | 选 3 至 5 张角色卡，用模型生成属性，竞猜最后存活的角色 |
+| 渡口茶寮 [PC](teahouse/渡口茶寮-PC.json) · [Android](teahouse/渡口茶寮-Android.json) | Windows / Android | 选一张卡当掌柜，经营七日。离线游玩，退出前复制存档码 |
 
 1. 打开支持插件的 MNJS 版本，在「应用广场 → 插件管理」选择「导入插件」。
 2. 选择下载的原始 JSON 文件，确认预览中的名称、版本、平台和图标后安装。
@@ -35,5 +36,16 @@
 `platform` 在 Windows 包中填 `pc`，在 Android 包中填 `android`。为两个平台分别生成并测试插件包。`id` 使用小写字母和数字，分段时用点或连字符，`mnjs.` 前缀留给官方插件。`image` 必填，使用内嵌 Base64 PNG，原图最大 64 KB，宽高各为 1 至 1024 像素。
 
 插件在隔离环境中运行，请将脚本、样式和资源打进包内。普通第三方插件不能直接联网或读取 MNJS 的角色卡库、模型配置和密钥。球球大战的角色选择和模型请求由 Windows 宿主专门提供。
+
+### 单张角色卡选择器
+
+在插件清单顶层添加 `"rolePicker": "single"`。支持此功能的宿主会在打开时先弹出单选框。取消不会启动插件，确认后所选卡的数据会随独立页面一起传入。插件可用以下方式读取数据。
+
+```js
+const node = document.getElementById('mnjs-role');
+const card = node ? JSON.parse(node.textContent) : null;
+```
+
+收到的字段为 `name`、`tags`、`description`、`prompt`（最多 2400 字符）和 `portrait`（缩略图 data URL 或 null）。请用 `textContent` 显示文本。旧版宿主不提供该节点，插件可以提示更新。打包时须为选卡后的文档留出空间，含选卡数据的 HTML 不得超过 256 KB。
 
 在目标平台验证导入和交互后，把可安装的 JSON 放入 `extensions/<插件名>/` 并提交到仓库。发布新版时更新 `version`，同时更新本页的下载链接或平台说明。

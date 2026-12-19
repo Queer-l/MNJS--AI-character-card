@@ -25,11 +25,15 @@ final class ModelProtocol {
         body.put("model", text(config, "model"));
         boolean streaming = !test && !Boolean.FALSE.equals(get(config, "stream"));
         body.put("stream", streaming);
+        var outputConfig = new LinkedHashMap<String, Object>();
         var headers = new LinkedHashMap<String, String>();
         headers.put("Content-Type", "application/json");
         headers.put("Accept", !streaming ? "application/json" : "text/event-stream, application/json");
         switch (format) {
             case "chat" -> {
+                if (streaming && Boolean.TRUE.equals(get(config, "includeUsage"))) {
+                    body.put("stream_options", Map.of("include_usage", true));
+                }
                 headers.put("Authorization", "Bearer " + key);
                 if (!system.isEmpty()) messages.add(0, Map.of("role", "system", "content", system));
                 body.put("messages", messages);
@@ -51,6 +55,17 @@ final class ModelProtocol {
         if (test && format.equals("responses")) body.put("max_output_tokens", 64);
         if (test && format.equals("chat")) body.put("max_completion_tokens", 64);
         if (!test) {
+            String effort = text(config, "reasoningEffort");
+            if (!effort.isEmpty() && !effort.equals("auto")) {
+                switch (format) {
+                    case "chat" -> body.put("reasoning_effort", effort);
+                    case "responses" -> body.put("reasoning", Map.of("effort", effort));
+                    case "anthropic" -> {
+                        if (effort.equals("none")) body.put("thinking", Map.of("type", "disabled"));
+                        else outputConfig.put("effort", effort);
+                    }
+                }
+            }
             if (get(config, "temperature") instanceof Number value) body.put("temperature", value);
             if (get(config, "topP") instanceof Number value) body.put("top_p", value);
             if (get(config, "maxTokens") instanceof Number limit) {
@@ -77,18 +92,31 @@ final class ModelProtocol {
                     Map.of("name", name, "strict", true, "schema", schema)));
                 case "responses" -> body.put("text", Map.of("format", Map.of("type", "json_schema",
                     "name", name, "strict", true, "schema", schema)));
-                case "anthropic" -> body.put("output_config", Map.of("format", Map.of("type", "json_schema", "schema", schema)));
+                case "anthropic" -> outputConfig.put("format", Map.of("type", "json_schema", "schema", schema));
             }
         } else if (compatibilityLevel == 1) {
             if (format.equals("chat")) body.put("response_format", Map.of("type", "json_object"));
             if (format.equals("responses")) body.put("text", Map.of("format", Map.of("type", "json_object")));
         }
+        if (!outputConfig.isEmpty()) body.put("output_config", outputConfig);
         return new Request(text(config, "url"), format, test, headers, Json.stringify(body));
     }
 
-    static int fallbackLevel(Request request, int level, int status, BufferedReader reader) throws IOException, ProviderException {
-        if ((status != 400 && status != 422) || level >= 2 || reader == null) return -1;
+    static int fallbackLevel(Request request, int level, int status, BufferedReader reader, Object config) throws IOException, ProviderException {
+        if ((status != 400 && status != 422) || reader == null) return -1;
         String error = readBody(reader).toLowerCase(Locale.ROOT);
+        // config 是本次请求的独立副本。网关拒绝用量参数时仅移除该参数，最多重试一次。
+        if (request.format().equals("chat") && Boolean.TRUE.equals(get(config, "includeUsage")) &&
+                (error.contains("stream_options") || error.contains("include_usage")) && config instanceof Map<?, ?> params) {
+            params.remove("includeUsage");
+            return level;
+        }
+        String effort = text(config, "reasoningEffort");
+        if (!effort.isEmpty() && !effort.equals("auto") &&
+                (error.contains("effort") || error.contains("reasoning") || error.contains("thinking"))) {
+            throw new ProviderException("模型拒绝了推理设置，请在「AI 配置」中将推理强度改为「自动」或其他支持的档位。");
+        }
+        if (level >= 2) return -1;
         boolean formatParameter = error.contains("response_format") || error.contains("json_schema") ||
             error.contains("json_object") || error.contains("output_config") || error.contains("text.format");
         boolean unsupported = error.contains("unsupported") || error.contains("not supported") ||
@@ -105,9 +133,30 @@ final class ModelProtocol {
 
     static String response(Request request, int status, String contentType, BufferedReader reader,
                            java.util.function.Consumer<String> onDelta) throws Exception {
+        return response(request, status, contentType, reader, onDelta, null);
+    }
+
+    private static void readUsage(Object value, java.util.function.LongConsumer onUsage) {
+        if (onUsage == null) return;
+        Object usage = get(value, "usage");
+        if (usage == null) usage = get(get(value, "response"), "usage");
+        if (usage == null) usage = get(get(value, "message"), "usage");
+        Object count = get(usage, "output_tokens");
+        if (count == null) count = get(usage, "completion_tokens");
+        if (count instanceof Number n && n.longValue() >= 0) onUsage.accept(n.longValue());
+    }
+
+    static String response(Request request, int status, String contentType, BufferedReader reader,
+                           java.util.function.Consumer<String> onDelta, java.util.function.LongConsumer onUsage) throws Exception {
         if (status < 200 || status >= 300) throw new ProviderException(httpError(status));
         boolean streaming = contentType != null && contentType.toLowerCase(Locale.ROOT).contains("text/event-stream");
-        String result = streaming ? stream(reader, request.format(), onDelta) : responseText(request.format(), Json.parse(readBody(reader)));
+        String result;
+        if (streaming) result = stream(reader, request.format(), onDelta, onUsage);
+        else {
+            Object json = Json.parse(readBody(reader));
+            readUsage(json, onUsage);
+            result = responseText(request.format(), json);
+        }
         if (request.test()) {
             if (!Map.of("ok", true).equals(parseTest(result))) throw new ProviderException("模型未返回要求的 {\"ok\":true}");
         } else if (Json.blank(result)) {
@@ -160,7 +209,8 @@ final class ModelProtocol {
         return result.toString();
     }
 
-    private static String stream(BufferedReader reader, String format, java.util.function.Consumer<String> onDelta) throws Exception {
+    private static String stream(BufferedReader reader, String format, java.util.function.Consumer<String> onDelta,
+                                 java.util.function.LongConsumer onUsage) throws Exception {
         var data = new StringBuilder();
         var result = new StringBuilder();
         boolean complete = false;
@@ -173,6 +223,7 @@ final class ModelProtocol {
                     if (event.equals("[DONE]")) return result.toString();
                     Object chunk = Json.parse(event);
                     rejectError(chunk);
+                    readUsage(chunk, onUsage);
                     String type = text(chunk, "type");
                     String delta = "";
                     if (format.equals("responses")) {

@@ -57,6 +57,34 @@ test('插件的预览、安装、启动和卸载均以当前平台为准', () =>
   assert.equal('plugins' in restored.store.exportBackupData(), false);
 });
 
+test('单卡选择器只交付已选卡的公开字段，未声明选择器时不传卡', async () => {
+  const { actions, launched } = workspace('pc', { read: () => null, write() {} });
+  const malicious = '</script><script>untrusted()</script>';
+  const id = actions.saveRole({ name: '甲', prompt: malicious + '字'.repeat(3000), greeting: '开场白不外发' });
+  actions.saveRole({ name: '乙', prompt: '未选角色内容' });
+  const request = pkg('pc', { rolePicker: 'single' });
+  assert.equal(actions.previewPlugin(request).rolePicker, 'single');
+  const plugin = actions.installPlugin(request);
+  assert.equal(actions.listPlugins()[0].rolePicker, 'single');
+  await assert.rejects(actions.openPlugin(plugin.id), /请选择/);
+  await assert.rejects(actions.openPlugin(plugin.id, 'missing'), /不存在/);
+  assert.equal(launched.length, 0);
+  await actions.openPlugin(plugin.id, id);
+  const doc = launched[0].document;
+  assert.ok(!doc.includes(malicious));
+  assert.doesNotMatch(doc, /开场白不外发|未选角色内容/);
+  const card = JSON.parse(doc.match(/id="mnjs-role">(.+?)<\/script>/)[1]);
+  assert.deepEqual(Object.keys(card).sort(), ['description', 'name', 'portrait', 'prompt', 'tags']);
+  assert.equal(card.name, '甲');
+  assert.equal(card.prompt.length, 2400);
+  assert.ok(card.prompt.startsWith(malicious));
+  actions.uninstallPlugin(plugin.id);
+  assert.throws(() => actions.previewPlugin(pkg('pc', { rolePicker: 'all' })), /选择器/);
+  actions.installPlugin(pkg('pc'));
+  actions.openPlugin(plugin.id, id);
+  assert.doesNotMatch(launched[1].document, /mnjs-role/);
+});
+
 test('不兼容的包和工作区备份不能写入插件库', () => {
   const { actions, store } = workspace('pc', { read: () => null, write() {} });
   assert.throws(() => actions.installPlugin(pkg('web')), /必须指定/);

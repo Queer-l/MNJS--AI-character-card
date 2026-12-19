@@ -290,7 +290,7 @@ final class NativeBridge {
                 if (status < 200 || status >= 300) {
                     try (var error = http.getErrorStream();
                          var reader = error == null ? null : new BufferedReader(new InputStreamReader(error, StandardCharsets.UTF_8))) {
-                        int fallback = ModelProtocol.fallbackLevel(model, level, status, reader);
+                        int fallback = ModelProtocol.fallbackLevel(model, level, status, reader, config);
                         if (fallback >= 0) {
                             level = fallback;
                             continue;
@@ -300,7 +300,8 @@ final class NativeBridge {
                 }
                 try (var reader = new BufferedReader(new InputStreamReader(http.getInputStream(), StandardCharsets.UTF_8))) {
                     boolean preview = config instanceof Map<?, ?> cfg && Boolean.TRUE.equals(cfg.get("previewReply"));
-                    finish(null, ModelProtocol.response(model, status, contentType, reader, preview ? this::delta : null));
+                    finish(null, ModelProtocol.response(model, status, contentType, reader, preview ? this::delta : null,
+                        count -> outputTokens = count));
                     return;
                 }
                 } finally {
@@ -320,6 +321,7 @@ final class NativeBridge {
 
         private final StringBuilder pending = new StringBuilder();
         private long lastPreview;
+        private long outputTokens = -1;
 
         // The final response always contains the complete text, including any buffered tail.
         void delta(String part) {
@@ -339,7 +341,7 @@ final class NativeBridge {
             if (deadline != null) deadline.cancel(false);
             if (connection != null) connection.disconnect();
             if (closed) return;
-            String response = Json.stringify(error == null ? Map.of("value", value) : Map.of("error", error));
+            String response = Json.stringify(error == null ? Map.of("value", value, "outputTokens", outputTokens) : Map.of("error", error));
             web.post(() -> {
                 if (!closed) web.evaluateJavascript("window.dzmmModelResult(" + Json.stringify(id) + "," + response + ")", null);
             });

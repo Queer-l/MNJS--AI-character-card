@@ -59,6 +59,7 @@ let page = 'roles';
 let navigationVersion = 0;
 let readingBook;
 let chapterIndex = 0;
+let readerSettingsOpen = false;
 let novelSearchQuery = '';
 let shelfSearchQuery = '';
 let activeAudio = null;
@@ -192,8 +193,7 @@ function activeProfile(profileId) {
 }
 
 function chatProfile(session) {
-  const role = session?.character && data.roles.find(item => item.id === session.character.id);
-  return activeProfile(role?.profileId);
+  return activeProfile(session?.profileId);
 }
 
 function stopPreviewBgm() {
@@ -306,6 +306,10 @@ registerPluginPage('roulette', repaint => createRouletteUI({
 
 function go(next) {
   navigationVersion++;
+  if (next !== 'novel') {
+    readerSettingsOpen = false;
+    novelSearchQuery = '';
+  }
   if (next !== 'embedded-plugin') embeddedPlugin = undefined;
   if (next !== 'chat') chatDrawerOpen = false;
   if (next !== 'chat' && bgmState.playing) stopBgm();
@@ -438,7 +442,7 @@ function sessionList(sessions) {
     const lastMessage = session.messages.at(-1)?.text || session.character?.greeting || '等待第一条消息';
     return `<button class="task-row" data-action="session-open" data-id="${escape(session.id)}">
       ${portrait(session.character)}<span class="task-text"><strong>${escape(title.slice(0, 70))}</strong>
-      <small>${escape([listingMarks(session), tagText(session), session.character?.name || '模型聊天', lastMessage.slice(0, 100)].filter(Boolean).join(' · '))}</small></span>
+      <small>${escape([listingMarks(session), tagText(session), session.character?.name || '模型聊天', session.profileId && chatProfile(session)?.name, lastMessage.slice(0, 100)].filter(Boolean).join(' · '))}</small></span>
       ${session.updatedAt ? `<time>${dateFormat.format(session.updatedAt)}</time>` : ''}<span aria-hidden="true">›</span>
     </button>`;
   }).join('')}</div>`;
@@ -495,7 +499,6 @@ function rolePage() {
   return pageLayout(`<button data-page="roles">‹ 角色卡</button><h1 title="${escape(role.name)}">${escape(role.name)}</h1>`,
     `<section class="role-info">${portrait(role)}<div>
       ${role.description ? `<p>${escape(role.description)}</p>` : ''}
-      <p class="muted">AI 配置 · ${role.profileId ? '' : '跟随全局 · '}${escape(activeProfile(role.profileId)?.name ?? '离线')}</p>
       <div class="actions"><button class="primary" data-action="session-new" data-id="${escape(role.id)}">开始对话</button>
       <button data-action="role-edit" data-id="${escape(role.id)}">编辑角色卡</button>
       ${listingButtons('roles', role)}
@@ -535,6 +538,10 @@ function bubbleStyle(value) {
 
 function chatTools(session, bgm) {
   const tools = [
+    ['session-profile', 'AI 配置', 'M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
+      generation?.id === session.id ? 'disabled title="请在本轮生成结束后切换模型"' : 'aria-haspopup="dialog"'],
+    ['session-prompt', '通用提示词', 'M14 3H5v18h14V8zM14 3v5h5M8 12h8M8 16h5',
+      generation?.id === session.id ? 'disabled title="请在本轮生成结束后切换通用提示词"' : 'aria-haspopup="dialog"'],
     ['drawer-toggle', '记忆管理', 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM3 9h18M10 9v12', `aria-expanded="${chatDrawerOpen}" aria-controls="memory-panel"`],
     ...(bgm ? [['bgm-toggle', '背景音乐', 'M9 18V5l12-2v13M9 18a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0M21 16a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0', `aria-pressed="${bgmState.playing}"`]] : []),
     ['novel-export', '导出小说', 'M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15'],
@@ -576,10 +583,20 @@ function memoryProgress(session) {
     <small>${interval ? `每 ${interval} 轮自动整理` : '仅手动整理'} · 会单独调用模型</small>`;
 }
 
+function replyStats(stats) {
+  if (!Number.isFinite(stats?.firstMs) || !Number.isFinite(stats.totalMs)) return '';
+  const seconds = ms => (ms / 1000).toFixed(2) + ' 秒';
+  const details = ['首字 ' + seconds(stats.firstMs), '总计 ' + seconds(stats.totalMs)];
+  if (Number.isSafeInteger(stats.outputTokens)) details.push('输出 ' + stats.outputTokens + ' Tokens');
+  if (stats.repaired) details.push('含格式修复');
+  return `<small class="reply-stats">${details.join(' · ')}</small>`;
+}
+
 function chatPage() {
   const session = data.sessions.find(item => item.id === sessionId);
   if (!session) return '';
   const active = chatProfile(session);
+  const statsEnabled = (session.chatOptions?.showStats ?? active?.chatOptions?.showStats) === 'on';
   const character = session.character;
   const liveRole = character?.id ? data.roles.find(item => item.id === character.id) : null;
   const chatBg = liveRole ? liveRole.background : character?.background;
@@ -601,16 +618,17 @@ function chatPage() {
       <div class="chat-main">
         <header class="conversation-header"><div class="actions">
         ${character && data.roles.some(role => role.id === character.id) ? `<button data-action="role-open" data-id="${escape(character.id)}">‹ 角色</button>` : '<button data-page="recent">‹ 最近</button>'}
-        ${portrait(character)}<div><h1>${escape(session.title || character?.name || '模型聊天')}</h1><p>${escape([liveRole?.profileId && active?.name, active?.model ?? '离线模式', session.persona?.name && `人设：${session.persona.name}`].filter(Boolean).join(' · '))}</p></div></div>
+        ${portrait(character)}<div><h1>${escape(session.title || character?.name || '模型聊天')}</h1><p>${escape([session.profileId ? active?.name : '跟随全局', active?.model ?? '离线模式', session.persona?.name && `人设：${session.persona.name}`].filter(Boolean).join(' · '))}</p></div></div>
         </header>
         <div class="message-stage">${roleImage(chatBg, 'chat-background')}<div class="messages" id="messages" data-assistant-bubble="${assistantStyle}" data-user-bubble="${userStyle}" ${themeStyleAttr ? `style="${themeStyleAttr}"` : ''}>${messages.map(message => `<article class="message ${message.role === 'user' ? 'user' : 'assistant'}"><small>${message.role === 'user' ? escape(session.persona?.name || '你') : speaker}</small><div class="message-content"${message.index === undefined ? '' : ` data-message-index="${message.index}" tabindex="0" aria-haspopup="dialog"`}>${renderRichText(message.text)}</div>
-        <div class="message-meta">${message.role === 'assistant' && message.index !== undefined ? `<button class="reply-speak" data-action="message-speak" data-id="${message.index}">${speakingIndex === message.index ? '停止朗读' : '朗读'}</button>` : ''}${message.variants?.length > 1 ? `<button class="reply-versions" data-action="message-versions" data-id="${message.index}" ${generation?.id === session.id ? 'disabled' : ''}>回复 ${(message.activeVariant ?? 0) + 1} / ${message.variants.length}</button>` : ''}</div></article>`).join('')}
+        <div class="message-meta">${message.role === 'assistant' && message.index !== undefined ? `<button class="reply-speak" data-action="message-speak" data-id="${message.index}">${speakingIndex === message.index ? '停止朗读' : '朗读'}</button>` : ''}${message.variants?.length > 1 ? `<button class="reply-versions" data-action="message-versions" data-id="${message.index}" ${generation?.id === session.id ? 'disabled' : ''}>回复 ${(message.activeVariant ?? 0) + 1} / ${message.variants.length}</button>` : ''}
+        ${statsEnabled && message.role === 'assistant' ? replyStats(message.stats) : ''}</div></article>`).join('')}
         ${!pending && failedReply?.id === session.id ? `<details class="message assistant"><summary>格式修复失败 · 查看原始输出（未写入对话或记忆）</summary><div>${escape(failedReply.text)}</div></details>` : ''}
         ${pending ? `<article class="message assistant" role="status"><small>${speaker}</small><div id="streaming-reply">${pending.repairing ? '正在自动修复回复格式…' : pending.streamText ? renderRichText(pending.streamText) : pending.text ? '正在生成回复…' : '正在重新生成回复…'}</div></article>` : ''}</div></div>
         <form id="composer" data-id="${session.id}">
           <div class="composer-row">
             <textarea rows="1" name="message" placeholder="写下你的下一句…" aria-label="消息" maxlength="16000" ${pending?.text ? 'readonly' : ''}>${escape(pending?.text ? '' : session.draft)}</textarea>
-            ${generation ? '<button type="button" data-action="stop">停止生成</button>' : active ? '<button class="primary">发送</button>' : '<button type="button" data-page="mine">前往设置</button>'}
+            ${generation ? '<button type="button" data-action="stop">停止生成</button>' : active ? '<button class="primary">发送</button>' : `<button type="button" data-action="session-profile" data-id="${escape(session.id)}">AI 配置</button>`}
           </div>
           <div class="composer-controls">
             <span>${!active ? '草稿保存在本地' : 'Enter 发送 · Shift + Enter 换行'}</span>
@@ -716,13 +734,13 @@ function embeddedPluginPage() {
     `<iframe id="embedded-plugin" title="${name}" sandbox="allow-scripts"></iframe>`);
 }
 
-function openPluginRolePicker(plugin) {
+function openRolePicker({ title, hint, initial, min, max, confirm }) {
   if (editor.open) return;
   const options = data.roles.map(role => `<label class="plugin-role-row" data-role-name="${escape(role.name.toLowerCase())}">
-    <input type="checkbox" name="role" value="${escape(role.id)}" ${plugin.roleIds.includes(role.id) ? 'checked' : ''}>
+    <input type="${max === 1 ? 'radio' : 'checkbox'}" name="role" value="${escape(role.id)}" ${initial.includes(role.id) ? 'checked' : ''}>
     ${portrait(role)}<span>${escape(role.name)}</span></label>`).join('');
-  openDialog(`<form data-form="plugin-roles"><h2>选择参赛角色</h2>
-    <p>选 3 至 5 张角色卡。确认后，所选角色的名称和设定会交给「${escape(plugin.name)}」。</p>
+  openDialog(`<form data-form="plugin-roles"><h2>${escape(title)}</h2>
+    <p>${escape(hint)}</p>
     <input type="search" data-role-search autocomplete="off" aria-label="搜索角色卡" placeholder="搜索角色卡">
     <div class="plugin-role-list">${options || '<p class="muted">角色卡库为空，请先创建或导入角色卡。</p>'}</div>
     <p class="muted" data-role-count aria-live="polite"></p>
@@ -732,9 +750,9 @@ function openPluginRolePicker(plugin) {
   const selected = () => form.querySelectorAll('input[name="role"]:checked');
   const updateSelection = () => {
     const count = selected().length;
-    form.querySelector('[data-role-count]').textContent = `已选 ${count} / 5`;
-    form.querySelector('button[type="submit"]').disabled = count < 3 || count > 5;
-    for (const option of form.querySelectorAll('input[name="role"]')) option.disabled = count >= 5 && !option.checked;
+    form.querySelector('[data-role-count]').textContent = `已选 ${count} / ${max}`;
+    form.querySelector('button[type="submit"]').disabled = count < min || count > max;
+    for (const option of form.querySelectorAll('input[type="checkbox"]')) option.disabled = count >= max && !option.checked;
   };
   form.addEventListener('change', updateSelection);
   const search = form.querySelector('[data-role-search]');
@@ -745,27 +763,45 @@ function openPluginRolePicker(plugin) {
   form.addEventListener('submit', async event => {
     event.preventDefault();
     event.stopPropagation();
-    if (embeddedPlugin !== plugin || !plugin.frame.isConnected) return;
     const ids = new Set(Array.from(selected(), input => input.value));
     const cards = data.roles.filter(role => ids.has(role.id));
-    if (cards.length < 3 || cards.length > 5) return;
-    const roleIds = cards.map(role => role.id);
-    const submit = form.querySelector('button[type="submit"]');
-    submit.disabled = true;
-    const portraits = await call('ballArenaPortraits', plugin.url, roleIds).catch(() => []);
-    if (embeddedPlugin !== plugin || !plugin.frame.isConnected || !editor.open || !editor.contains(form)) return;
-    plugin.roleIds = roleIds;
-    plugin.frame.contentWindow.postMessage({
-      type: 'mnjs:ball-arena:roles-selected',
-      cards: cards.map((role, index) => ({
-        name: role.name,
-        description: [role.prompt, role.description].filter(Boolean).join('\n').slice(0, 2400),
-        portrait: portraits[index] ?? null
-      }))
-    }, '*');
-    editor.close();
+    if (cards.length < min || cards.length > max) return;
+    const button = form.querySelector('button[type="submit"]');
+    if (button.disabled) return;
+    button.disabled = true;
+    form.removeEventListener('change', updateSelection);
+    try {
+      await confirm(cards, form);
+      if (editor.open && editor.contains(form)) editor.close();
+    } catch (error) {
+      flash(error.message);
+      form.addEventListener('change', updateSelection);
+      updateSelection();
+    }
   });
   updateSelection();
+}
+
+function openPluginRolePicker(plugin) {
+  openRolePicker({
+    title: '选择参赛角色', initial: plugin.roleIds, min: 3, max: 5,
+    hint: `选 3 至 5 张角色卡。确认后，所选角色的名称和设定会交给「${plugin.name}」。`,
+    confirm: async (cards, form) => {
+      if (embeddedPlugin !== plugin || !plugin.frame.isConnected) return;
+      const roleIds = cards.map(role => role.id);
+      const portraits = await call('ballArenaPortraits', plugin.url, roleIds).catch(() => []);
+      if (embeddedPlugin !== plugin || !plugin.frame.isConnected || !editor.open || !editor.contains(form)) return;
+      plugin.roleIds = roleIds;
+      plugin.frame.contentWindow.postMessage({
+        type: 'mnjs:ball-arena:roles-selected',
+        cards: cards.map((role, index) => ({
+          name: role.name,
+          description: [role.prompt, role.description].filter(Boolean).join('\n').slice(0, 2400),
+          portrait: portraits[index] ?? null
+        }))
+      }, '*');
+    }
+  });
 }
 
 window.addEventListener('message', async event => {
@@ -875,11 +911,12 @@ function novelPage() {
     <button data-action="novel-download" data-id="${escape(readingBook.id)}" data-format="md">MD</button>
     <button data-action="novel-download" data-id="${escape(readingBook.id)}" data-format="epub">EPUB</button></div></header>
     <article class="book-reader" data-reader-theme="${escape(r.theme)}" data-reader-font="${escape(r.font)}" style="--reader-size:${r.fontSize}px;--reader-lh:${r.lineHeight}"><nav class="actions reader-nav" aria-label="章节">
-      <button data-action="novel-chapter" data-id="${chapterIndex - 1}" ${chapterIndex === 0 ? 'disabled' : ''}>上一章</button>
-      <label>章节 <select id="novel-chapter">${readingBook.chapters.map((item, index) =>
+      <button data-action="novel-chapter" aria-label="上一章" data-id="${chapterIndex - 1}" ${chapterIndex === 0 ? 'disabled' : ''}><span>上一章</span></button>
+      <label>目录 <select id="novel-chapter">${readingBook.chapters.map((item, index) =>
         `<option value="${index}" ${index === chapterIndex ? 'selected' : ''}>${escape(item.title)}</option>`).join('')}</select></label>
-      <button data-action="novel-chapter" data-id="${chapterIndex + 1}" ${chapterIndex === readingBook.chapters.length - 1 ? 'disabled' : ''}>下一章</button>
-      <div class="reader-tools">
+      <button data-action="reader-settings" aria-expanded="${readerSettingsOpen}" aria-controls="reader-tools">设置</button>
+      <button data-action="novel-chapter" aria-label="下一章" data-id="${chapterIndex + 1}" ${chapterIndex === readingBook.chapters.length - 1 ? 'disabled' : ''}><span>下一章</span></button>
+      <div id="reader-tools" class="reader-tools" role="group" aria-label="阅读设置" ${readerSettingsOpen ? '' : 'hidden'}>
         <button data-action="reader-size" data-id="-1" title="缩小字号">A-</button>
         <button data-action="reader-size" data-id="1" title="放大字号">A+</button>
         <select id="reader-theme" aria-label="阅读主题">
@@ -928,6 +965,23 @@ function minePage() {
           <div class="summary-item"><small>语音朗读（TTS）</small><strong>${general.ttsMode === 'api' ? 'OpenAI 兼容接口' : '系统语音（免配置）'}</strong></div>
         </div>
       </div>
+      <div class="settings-card prompt-card">
+        <div class="settings-heading"><div><h2>通用提示词</h2><p>切换全局提示词只影响跟随全局的对话。每段对话可在「＋ → 通用提示词」单独选择。</p></div>
+          <button class="primary" data-action="prompt-new">＋ 新增提示词</button>
+        </div>
+        ${general.promptPresets.length ? `<div class="profile-list prompt-list">${general.promptPresets.map(preset => {
+          const active = preset.text === general.prompt;
+          const id = escape(preset.id);
+          return `<article class="profile${active ? ' selected' : ''}">
+            <div class="profile-title"><h3>${escape(preset.name)}</h3>${active ? '<span class="tag enabled">全局使用中</span>' : ''}</div>
+            <div class="profile-details">${escape(preset.text.slice(0, 120))}${preset.text.length > 120 ? '…' : ''}</div>
+            <div class="profile-actions">
+              <button class="${active ? '' : 'primary'}" data-action="${active ? 'prompt-disable' : 'prompt-use'}" data-id="${id}">${active ? '停用' : '使用'}</button>
+              <button data-action="prompt-edit" data-id="${id}">编辑</button>
+              <button class="danger" data-action="prompt-delete" data-id="${id}">删除</button>
+            </div></article>`;
+        }).join('')}</div>` : '<p class="muted">尚未保存提示词。可以分别保存不同的文风、视角或回复规则。</p>'}
+      </div>
     </section>`;
   } else if (settingsTab === 'models') {
     body = `<section class="settings-panel">
@@ -938,7 +992,7 @@ function minePage() {
         </div>
         <div class="active-bar"><span class="signal ${active ? 'connected' : ''}"></span><span>${active ? '全局配置 · ' + escape(active.name) : '未设全局模型'}</span>
         ${active ? `<button data-action="offline" ${generation ? 'disabled' : ''}>停用全局配置</button>` : ''}</div>
-        <p class="muted">单独指定 AI 配置的角色卡不受全局切换影响。</p>
+        <p class="muted">在对话工具栏的「＋ → AI 配置」中可单独指定模型，切换全局配置不会影响这些对话。</p>
         ${generation ? '<p class="muted">生成期间可以测试连接，配置修改将在生成结束后恢复。</p>' : ''}
         <div class="profile-list">${data.profiles.map(profile => {
           const enabled = profile.id === data.activeId;
@@ -1023,6 +1077,109 @@ function messageMenu(index) {
     <footer><button data-action="dialog-close">取消</button></footer></div>`);
 }
 
+const chatOptionLabels = {
+  reasoningEffort: ['推理强度', { auto: '自动', none: '关闭', low: '低', medium: '中', high: '高' }],
+  replyFormat: ['回复格式', { json: '结构化 JSON', text: '纯文本' }],
+  showStats: ['回复统计', { off: '隐藏', on: '显示' }]
+};
+
+function chatOptionFields(options = {}, inherit = false) {
+  return `<fieldset class="chat-options"><legend>${inherit ? '本次对话设置' : '对话默认设置'}</legend>
+    ${Object.entries(chatOptionLabels).map(([key, [label, choices]]) =>
+      `<label>${label}<select name="${key}">
+        ${inherit ? '<option value="">跟随模型</option>' : ''}
+        ${Object.entries(choices).map(([value, title]) =>
+          `<option value="${value}" ${options[key] === value ? 'selected' : ''}>${title}</option>`).join('')}
+      </select></label>`).join('')}
+    <small class="effort-hint"></small>
+    <small>纯文本跳过 JSON 格式修复。统计显示首字和总耗时，Token 数以服务商返回为准。</small>
+  </fieldset>`;
+}
+
+function bindChatOptions(form) {
+  const fields = form.elements;
+  const inherit = form.dataset.form === 'session-profile';
+  function sync() {
+    const profile = inherit ? activeProfile(fields.profileId.value) : null;
+    const model = inherit ? profile?.model : fields.model.value.trim();
+    if (inherit) {
+      for (const [key, [, choices]] of Object.entries(chatOptionLabels)) {
+        const current = choices[profile?.chatOptions?.[key]] || Object.values(choices)[0];
+        fields[key].options[0].textContent = '跟随模型 · ' + current;
+      }
+    }
+    const effort = fields.reasoningEffort.value || profile?.chatOptions?.reasoningEffort || 'auto';
+    const incompatible = effort === 'none' && /\bgrok-4\.[567](?:\b|$)/i.test(model || '');
+    fields.reasoningEffort.setCustomValidity(incompatible ? '此 Grok 型号不支持关闭推理，请选择低或自动。' : '');
+    const hint = form.querySelector('.effort-hint');
+    hint.classList.toggle('failure', incompatible);
+    hint.textContent = incompatible ? '此 Grok 型号不支持关闭推理，请选「低」或「自动」。'
+      : '推理强度取决于模型支持。追求速度可尝试「低」，不支持时选「自动」。';
+  }
+  form.addEventListener('change', sync);
+  fields.model?.addEventListener('input', sync);
+  sync();
+}
+
+function collectChatOptions(values) {
+  return Object.fromEntries(Object.keys(chatOptionLabels).map(key => [key, values[key]]));
+}
+
+function sessionProfileEditor(id) {
+  const session = data.sessions.find(item => item.id === id);
+  if (!session) return;
+  const global = activeProfile();
+  const unavailable = session.profileId && !chatProfile(session);
+  openDialog(`<form data-form="session-profile" data-id="${escape(id)}">
+    <h2>AI 配置</h2>
+    ${unavailable ? '<p class="muted">原模型接口已停用，请重新选择配置并保存。</p>' : ''}
+    <label>本次对话的模型<select name="profileId" aria-describedby="session-profile-help">
+      <option value="">跟随全局 · ${global ? escape(global.name + ' · ' + global.model) : '离线'}</option>
+      ${data.profiles.map(profile => `<option value="${escape(profile.id)}" ${profile.id === session.profileId ? 'selected' : ''}>${escape(profile.name)} · ${escape(profile.model)}</option>`).join('')}
+    </select></label>
+    <small id="session-profile-help">${data.profiles.length
+      ? '仅影响这段对话的回复、重新生成和记忆整理。切换后，后续请求会将相关上下文发送给所选模型。'
+      : '还没有保存的模型，请先到设置中新增模型配置。'}</small>
+    ${chatOptionFields(session.chatOptions, true)}
+    <div class="form-error" role="alert"></div>
+    <footer><button type="button" data-action="model-settings">管理模型</button>
+      <button type="button" data-action="dialog-close">取消</button>
+      <button class="primary" type="submit" ${data.profiles.length ? '' : 'disabled'}>保存</button></footer>
+  </form>`);
+  bindChatOptions(editor.querySelector('form'));
+}
+
+function sessionPromptEditor(id) {
+  const session = data.sessions.find(item => item.id === id);
+  if (!session) return;
+  const { prompt, promptPresets } = data.general;
+  const global = promptPresets.find(p => p.text === prompt);
+  const selected = session.promptPresetId;
+  openDialog(`<form data-form="session-prompt" data-id="${escape(id)}">
+    <h2>通用提示词</h2>
+    <label>本次对话使用<select name="promptPresetId">
+      <option value="global">跟随全局 · ${global ? escape(global.name) : '未启用'}</option>
+      <option value="off" ${selected === '' ? 'selected' : ''}>仅此对话停用</option>
+      ${promptPresets.map(p => `<option value="preset:${escape(p.id)}" ${selected === p.id ? 'selected' : ''}>${escape(p.name)}</option>`).join('')}
+    </select></label>
+    <div class="session-prompt-preview" aria-live="polite" tabindex="0"></div>
+    <p class="muted">${promptPresets.length ? '单独选择的预设会替代全局提示词，从下一次发送或重新生成时生效。对话的前置提示词保持不变。' : '还没有保存的提示词，请先到「管理预设」中新增。'}</p>
+    <div class="form-error" role="alert"></div>
+    <footer><button type="button" data-action="prompt-settings">管理预设</button>
+      <button type="button" data-action="dialog-close">取消</button>
+      <button type="submit" class="primary">保存</button></footer>
+  </form>`);
+  const select = editor.querySelector('[name="promptPresetId"]');
+  const preview = editor.querySelector('.session-prompt-preview');
+  function showPreview() {
+    const preset = select.value === 'global' ? global : promptPresets.find(p => 'preset:' + p.id === select.value);
+    preview.textContent = preset?.text || (select.value === 'off' ? '本次对话不使用通用提示词。' : '当前全局未启用通用提示词。');
+    preview.scrollTop = 0;
+  }
+  select.addEventListener('change', showPreview);
+  showPreview();
+}
+
 function sessionDetails(id) {
   const session = data.sessions.find(item => item.id === id);
   if (!session) return;
@@ -1095,6 +1252,21 @@ function applyTypography(element, settings) {
   element.dataset.fontFamily = settings?.fontFamily ?? 'default';
 }
 
+function promptEditor(preset = {}) {
+  const active = preset.text === data.general.prompt;
+  openDialog(`<form data-form="prompt-preset" data-id="${escape(preset.id)}">
+    <h2>${preset.id ? '编辑' : '新增'}通用提示词</h2>
+    <label>名称<input name="name" maxlength="80" placeholder="例如：日常对话" value="${escape(preset.name)}" required></label>
+    <label>提示词内容<textarea name="text" rows="10" maxlength="24000" required>${escape(preset.text)}</textarea></label>
+    <p class="muted">${preset.id ? '保存更改会同步更新使用此预设的对话。' : ''}${active ? '当前全局正在使用此预设。' : '保存并使用会将此预设设为全局提示词。'}</p>
+    <div class="form-error" role="alert"></div>
+    <footer><button type="button" data-action="dialog-close">取消</button>
+      ${active ? '' : '<button type="submit">保存</button>'}
+      <button class="primary" type="submit" value="use">${active ? '保存更改' : '保存并使用'}</button>
+    </footer>
+  </form>`);
+}
+
 function generalEditor() {
   const general = data.general;
   openDialog(`<form data-form="general">
@@ -1105,7 +1277,13 @@ function generalEditor() {
           `<option value="${value}" ${value === general[key] ? 'selected' : ''}>${name}</option>`).join('')}</select></label>`).join('')}
     </div>
     <p class="typography-preview" aria-label="字体预览">文字预览 · 今天想聊点什么？ MNJS</p>
-    <label>通用提示词<textarea name="prompt" rows="6" maxlength="24000">${escape(general.prompt)}</textarea></label>
+    <label>通用提示词<select id="prompt-choice">
+      <option value="">不使用</option>
+      ${general.promptPresets.map(p => `<option value="${escape(p.id)}" ${p.text === general.prompt ? 'selected' : ''}>${escape(p.name)}</option>`).join('')}
+      <option value="draft" hidden>自定义提示词</option>
+    </select></label>
+    <label>提示词内容<textarea name="prompt" rows="6" maxlength="24000">${escape(general.prompt)}</textarea></label>
+    <p class="muted">保存设置后生效。直接修改内容会另存为新提示词，以首行命名。可在「外观与通用」中编辑名称。</p>
     <div class="reply-limits">
       <label>最小回复字数<input name="minReply" type="number" min="1" max="16000" step="1" value="${general.minReply ?? ''}"></label>
       <label>最大回复字数<input name="maxReply" type="number" min="1" max="16000" step="1" value="${general.maxReply ?? ''}"></label>
@@ -1151,6 +1329,18 @@ function generalEditor() {
     <footer><button type="button" data-action="dialog-close">取消</button><button class="primary">保存设置</button></footer>
   </form>`);
   applyTypography(editor.querySelector('.typography-preview'), general);
+  const choice = editor.querySelector('#prompt-choice');
+  const text = editor.querySelector('[name="prompt"]');
+  const custom = choice.querySelector('[value="draft"]');
+  let draft = '';
+  choice.addEventListener('change', () => {
+    text.value = choice.value === 'draft' ? draft : general.promptPresets.find(p => p.id === choice.value)?.text ?? '';
+  });
+  text.addEventListener('input', () => {
+    draft = text.value;
+    custom.hidden = !draft.trim();
+    choice.value = custom.hidden ? '' : 'draft';
+  });
 }
 
 function contextEditor(key) {
@@ -1198,6 +1388,14 @@ async function saveNovelForm(form, values) {
   await refresh();
   go('shelf');
   flash(editing ? '小说已更新' : '小说已添加到书架');
+}
+
+function setReaderSettingsOpen(open) {
+  readerSettingsOpen = open;
+  view.querySelector('#reader-tools').hidden = !open;
+  const toggle = view.querySelector('[data-action="reader-settings"]');
+  toggle.setAttribute('aria-expanded', String(open));
+  if (!open) toggle.focus({ preventScroll: true });
 }
 
 function selectChapter(value) {
@@ -1258,7 +1456,7 @@ function loreRowHtml(entry = {}) {
 }
 
 function roleEditor(role = {}) {
-  const disabled = activeProfile(role.profileId) ? '' : 'disabled';
+  const disabled = activeProfile() ? '' : 'disabled';
   const altGreetings = (role.alternateGreetings ?? []).join('\n---\n');
   const lorebook = role.lorebook ?? [];
   const theme = role.chatTheme ?? {};
@@ -1269,13 +1467,8 @@ function roleEditor(role = {}) {
     <div class="actions">${role.id ? '' : `<button type="button" data-action="role-draw" ${disabled}>AI 随机抽卡</button>`}
     <button type="button" data-action="role-complete" ${disabled}>AI 补全</button>
     <button type="button" data-action="role-repair" hidden>请求格式修复</button></div></div>
-    <p class="muted role-draw-status" role="status">${disabled ? '请选择已保存的配置或启用全局模型。' : ''}</p>
+    <p class="muted role-draw-status" role="status">${disabled ? '请先启用全局模型以使用 AI 创作功能。' : ''}</p>
     <label>角色名称<input name="name" value="${escape(role.name)}" maxlength="60" required></label>
-    <label>AI 配置<select name="profileId" aria-describedby="role-profile-help">
-      <option value="">跟随全局 · ${escape(activeProfile()?.name ?? '离线')}</option>
-      ${data.profiles.map(profile => `<option value="${escape(profile.id)}" ${profile.id === role.profileId ? 'selected' : ''}>${escape(profile.name)} · ${escape(profile.model)}</option>`).join('')}
-    </select></label>
-    <small id="role-profile-help">${data.profiles.length ? '用于抽卡、补全、该角色的新旧对话及狼人杀。' : '还没有已保存的配置。'}请在「设置 → 模型配置」中新增配置。</small>
     <label>角色简介<textarea name="description" rows="2" maxlength="500">${escape(role.description)}</textarea></label>
     <label>角色设定<textarea name="prompt" rows="5" maxlength="24000" required>${escape(role.prompt)}</textarea></label>
     <label>开场白<textarea name="greeting" rows="2" maxlength="4000">${escape(role.greeting)}</textarea></label>
@@ -1398,7 +1591,6 @@ async function generateRoleForm(button, action) {
   const save = form.querySelector('button.primary');
   const buttons = form.querySelectorAll('.role-editor-heading button');
   const repairButton = form.querySelector('[data-action="role-repair"]');
-  const profile = form.elements.profileId;
   const fields = ['name', 'description', 'prompt', 'greeting'].map(name => form.elements[name]);
   const repair = action === 'repairRole';
   const previous = invalidRoleReplies.get(form);
@@ -1418,14 +1610,13 @@ async function generateRoleForm(button, action) {
     repairButton.hidden = true;
   }
   for (const control of buttons) control.disabled = true;
-  profile.disabled = true;
   save.disabled = true;
   for (const field of fields) field.readOnly = true;
   status.textContent = repair ? '正在修复角色卡 JSON…' : completing ? '正在补全角色卡…' : '正在生成角色卡…';
   try {
     const result = repair
-      ? { card: await call('repairRole', previous.originalOutput, draft, profile.value || undefined) }
-      : await call(action, draft, profile.value || undefined);
+      ? { card: await call('repairRole', previous.originalOutput, draft) }
+      : await call(action, draft);
     if (!editor.open || !editor.contains(form)) return;
     if (!result.card) {
       for (const field of fields) {
@@ -1446,7 +1637,6 @@ async function generateRoleForm(button, action) {
     status.textContent = `${repair ? '格式修复失败' : completing ? '补全失败' : '抽卡失败'}：${error.message}`;
   } finally {
     for (const field of fields) field.readOnly = false;
-    profile.disabled = false;
     for (const control of buttons) control.disabled = false;
     save.disabled = false;
   }
@@ -1532,7 +1722,7 @@ function profileHelpContent() {
     <li><strong>供应商地址</strong> 填 API 基础地址，并保留供应商要求的版本路径。以 OpenAI 官方接口为例，基础地址是 <code>https://api.openai.com/v1</code>，应用会自动补上接口后缀。如果供应商给的是完整接口地址，填入后勾选「使用完整接口地址」，再核对地址预览。</li>
     <li><strong>配置名称和模型名称</strong> 配置名称可自取，用于区分不同配置。模型名称要填供应商文档或控制台中的模型 ID。</li>
     <li><strong>API Key</strong> 在供应商控制台创建密钥，将密钥本身粘贴到输入框。</li>
-    <li><strong>保存并启用</strong> 点击「保存配置」，在列表中点「测试连接」。测试通过后点「启用」，聊天与 AI 角色卡功能就会使用这项配置。</li>
+    <li><strong>保存并启用</strong> 点击「保存配置」，在列表中点「测试连接」。测试通过后点「启用」，跟随全局的对话与 AI 角色卡功能就会使用这项配置。</li>
   </ol>`;
 }
 
@@ -1554,9 +1744,11 @@ function profileEditor(profile = {}) {
     <label>模型名称<input name="model" value="${escape(profile.model)}" maxlength="200" required></label>
     <label>API Key<input name="key" type="password" maxlength="4096" autocomplete="off" ${profile.hasApiKey ? 'placeholder="已配置，留空保留"' : 'required'}></label>
     <p class="muted">更换地址或接口格式时，请重新填写密钥。</p>
+    ${chatOptionFields(profile.chatOptions)}
     <div class="form-error" role="alert"></div>
     <footer><button type="button" data-action="dialog-close">取消</button><button class="primary">保存配置</button></footer>
   </form>`);
+  bindChatOptions(editor.querySelector('form'));
   updatePreview();
 }
 
@@ -1601,6 +1793,7 @@ function installPluginDialog(plugin, file) {
         <p class="muted">${escape(plugin.id)}</p></div>
     </div>
     ${plugin.description ? `<p>${escape(plugin.description)}</p>` : ''}
+    ${plugin.rolePicker === 'single' ? '<p class="muted">打开时须手动选择一张角色卡。确认后，插件会收到该卡的名称、头像缩略图、标签、简介和部分设定。</p>' : ''}
     <div class="form-error" role="alert"></div><footer>
     <button type="button" data-action="dialog-close">取消</button><button class="primary" type="submit">安装</button>
     </footer></form>`);
@@ -1658,6 +1851,14 @@ const actions = {
   'plugin-import': importPluginDialog,
   'plugin-open': async (id, button) => {
     const version = ++navigationVersion;
+    const plugin = data.plugins.find(entry => entry.id === id);
+    if (plugin?.rolePicker === 'single') {
+      return openRolePicker({
+        title: '选择角色卡', initial: [], min: 1, max: 1,
+        hint: `确认后将向「${plugin.name}」提供所选角色的名称、头像缩略图、标签、简介和前 2400 字设定。`,
+        confirm: ([card]) => call('openPlugin', id, card.id)
+      });
+    }
     button.disabled = true;
     try {
       const result = await call('openPlugin', id);
@@ -1699,11 +1900,20 @@ const actions = {
     editor.close();
     readingBook = await call('openNovel', BUILTIN_GUIDE_ID);
     chapterIndex = Math.min(readingBook.lastReadChapter ?? 0, readingBook.chapters.length - 1);
-    novelSearchQuery = '';
     go('novel');
   },
   'dialog-close': () => editor.close(),
   'general-edit': generalEditor,
+  'prompt-new': () => promptEditor(),
+  'prompt-edit': id => promptEditor(data.general.promptPresets.find(p => p.id === id)),
+  'prompt-use': async id => { await mutate('activatePromptPreset', id); flash('已切换通用提示词'); },
+  'prompt-disable': async () => { await mutate('activatePromptPreset', null); flash('已停用通用提示词'); },
+  'prompt-delete': id => {
+    const preset = data.general.promptPresets.find(p => p.id === id);
+    const count = data.sessions.filter(s => s.promptPresetId === id).length;
+    confirmDelete(`删除通用提示词「${preset.name}」？${preset.text === data.general.prompt ? '删除后将停用全局提示词。' : ''}${count ? `单独使用此预设的 ${count} 段对话将改为跟随全局。` : ''}`, 'prompt-remove', id);
+  },
+  'prompt-remove': id => mutate('deletePromptPreset', id),
   'context-edit': contextEditor,
   'role-new': () => roleEditor(),
   'listing-flag': async (id, button) => {
@@ -1722,6 +1932,19 @@ const actions = {
     } finally { button.disabled = false; }
   },
   'session-details': sessionDetails,
+  'session-profile': sessionProfileEditor,
+  'session-prompt': sessionPromptEditor,
+  'prompt-settings': () => {
+    editor.close();
+    settingsTab = 'appearance';
+    go('mine');
+    view.querySelector('.prompt-card')?.scrollIntoView({ block: 'start' });
+  },
+  'model-settings': () => {
+    editor.close();
+    settingsTab = 'models';
+    go('mine');
+  },
   'role-draw': (_id, button) => generateRoleForm(button, 'drawRole'),
   'role-complete': (_id, button) => generateRoleForm(button, 'completeRole'),
   'role-repair': (_id, button) => generateRoleForm(button, 'repairRole'),
@@ -1902,6 +2125,7 @@ const actions = {
       button.textContent = original;
     }
   },
+  'reader-settings': () => setReaderSettingsOpen(!readerSettingsOpen),
   'reader-size': async delta => {
     const cur = data.general?.reader?.fontSize ?? 16;
     const next = Math.max(13, Math.min(28, cur + Number(delta)));
@@ -1996,9 +2220,9 @@ const actions = {
   'profile-enable': id => mutate('activateProfile', id),
   offline: () => mutate('activateProfile', null),
   'profile-delete': id => {
-    const count = data.roles.filter(role => role.profileId === id).length;
-    const message = id === data.activeId ? '删除当前全局配置后，跟随全局的角色将离线。' : '删除这项模型配置？';
-    confirmDelete(message + (count ? `绑定此配置的 ${count} 张角色卡将改为跟随全局。` : ''), 'profile-remove', id);
+    const count = data.sessions.filter(session => session.profileId === id).length;
+    const message = id === data.activeId ? '删除当前全局配置后，跟随全局的对话将离线。' : '删除这项模型配置？';
+    confirmDelete(message + (count ? `使用此配置的 ${count} 段对话将改为跟随全局。` : ''), 'profile-remove', id);
   },
   'profile-remove': async id => { await mutate('deleteProfile', id); tests.delete(id); },
   'profile-test': async id => {
@@ -2060,14 +2284,6 @@ editor.addEventListener('close', () => {
 });
 
 function handleEditorThemeEvent(event) {
-  if (event.target.name === 'profileId') {
-    const form = event.target.form;
-    const available = activeProfile(event.target.value);
-    invalidRoleReplies.delete(form);
-    form.querySelector('[data-action="role-repair"]').hidden = true;
-    for (const button of form.querySelectorAll('.role-editor-heading button')) button.disabled = !available;
-    form.querySelector('.role-draw-status').textContent = available ? '' : '请选择已保存的配置或启用全局模型。';
-  }
   if (['cover', 'background'].includes(event.target.name) && event.target.files?.length) {
     const kind = event.target.name;
     const form = event.target.form;
@@ -2184,6 +2400,14 @@ editor.addEventListener('submit', async event => {
       if (editor.contains(form)) editor.close();
       render();
       flash('章名已保存');
+    } else if (form.dataset.form === 'session-prompt') {
+      const choice = values.promptPresetId;
+      const presetId = choice === 'global' ? null : choice === 'off' ? '' : choice.slice('preset:'.length);
+      await mutate('setSessionPrompt', id, presetId);
+      flash('已保存这段对话的通用提示词设置');
+    } else if (form.dataset.form === 'session-profile') {
+      await mutate('setSessionProfile', id, values.profileId || null, collectChatOptions(values));
+      flash('已保存这段对话的 AI 配置');
     } else if (form.dataset.form === 'session-details') {
       await mutate('saveSessionDetails', id, values);
     } else if (form.dataset.form === 'message-edit') {
@@ -2197,6 +2421,10 @@ editor.addEventListener('submit', async event => {
       if (editor.contains(form)) editor.close();
       await refresh();
       go('chat');
+    } else if (form.dataset.form === 'prompt-preset') {
+      values.activate = event.submitter?.value === 'use';
+      await mutate('savePromptPreset', values);
+      flash(values.activate ? '通用提示词已保存并使用' : '通用提示词已保存');
     } else if (form.dataset.form === 'general') {
       await mutate('saveGeneral', values);
       flash('通用设置已保存');
@@ -2206,7 +2434,7 @@ editor.addEventListener('submit', async event => {
     } else {
       values.full = form.elements.full.checked;
       if (id) tests.delete(id);
-      await mutate('saveProfile', values);
+      await mutate('saveProfile', { ...values, chatOptions: collectChatOptions(values) });
     }
   } catch (error) {
     form.querySelector('.form-error').textContent = error.message;
@@ -2302,6 +2530,10 @@ view.addEventListener('focusin', event => {
 });
 
 view.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && readerSettingsOpen) {
+    setReaderSettingsOpen(false);
+    return;
+  }
   if (event.key === 'Escape' && view.querySelector('#chat-tools:not([hidden])')) {
     setChatTools(false);
     return;
@@ -2412,6 +2644,8 @@ window.backInWorkspace = () => {
     const character = data.sessions.find(session => session.id === sessionId)?.character;
     roleId = character?.id ?? null;
     go(data.roles.some(role => role.id === roleId) ? 'role' : 'recent');
+  } else if (readerSettingsOpen) {
+    setReaderSettingsOpen(false);
   } else if (page === 'novel') {
     go('shelf');
   } else if (page === 'embedded-plugin') {

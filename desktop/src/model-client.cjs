@@ -25,7 +25,7 @@ function list(value) {
   return Array.isArray(value) ? value : [];
 }
 
-const { extractStreamingReply } = require('../../shared/core/stream-reply.mjs');
+const { extractStreamingReply, plainReplyText } = require('../../shared/core/stream-reply.mjs');
 
 /**
  * 按指定协议格式与结构化输出兼容级别构造 HTTP 请求配置。
@@ -59,6 +59,7 @@ function buildRequest(config, compatibilityLevel = 0) {
 
   if (format === 'chat') {
     headers.Authorization = `Bearer ${key}`;
+    if (body.stream && config.includeUsage) body.stream_options = { include_usage: true };
     if (system) messages.unshift({ role: 'system', content: system });
     body.messages = messages;
   } else if (format === 'responses') {
@@ -116,6 +117,13 @@ function buildRequest(config, compatibilityLevel = 0) {
     }
   }
 
+  const effort = config.reasoningEffort;
+  if (!test && effort && effort !== 'auto') {
+    if (format === 'chat') body.reasoning_effort = effort;
+    else if (format === 'responses') body.reasoning = { effort };
+    else if (effort === 'none') body.thinking = { type: 'disabled' };
+    else body.output_config = { ...body.output_config, effort };
+  }
   return {
     url: text(config, 'url'),
     format,
@@ -215,7 +223,13 @@ async function readBodyLimited(response) {
   }
 }
 
-async function readEventStream(response, format, onDelta) {
+function readUsage(value, usage) {
+  const counts = value?.response?.usage ?? value?.usage ?? value?.message?.usage;
+  const output = counts?.output_tokens ?? counts?.completion_tokens;
+  if (Number.isSafeInteger(output) && output >= 0) usage.outputTokens = output;
+}
+
+async function readEventStream(response, format, onDelta, plain, usage) {
   if (!response.body) throw new ProviderError('供应商流式连接提前关闭');
   const reader = response.body.getReader();
   const decoder = new TextDecoder('utf-8');
@@ -233,6 +247,7 @@ async function readEventStream(response, format, onDelta) {
     if (event === '[DONE]') return true;
     const chunk = JSON.parse(event);
     rejectError(chunk);
+    readUsage(chunk, usage);
     const type = text(chunk, 'type');
     let delta = '';
     if (format === 'responses') {
@@ -261,7 +276,7 @@ async function readEventStream(response, format, onDelta) {
       result += delta;
       if (result.length > MAX_RESPONSE_CHARS) throw new ProviderError('供应商响应过大');
       if (onDelta && Date.now() - lastPreview >= 40) {
-        const replyNow = extractStreamingReply(result);
+        const replyNow = plain ? plainReplyText(result) : extractStreamingReply(result);
         if (replyNow && replyNow !== lastReply) {
           lastReply = replyNow;
           lastPreview = Date.now();
@@ -318,6 +333,7 @@ async function readEventStream(response, format, onDelta) {
  * @returns {{ result: Promise<string>, cancel: () => void }}
  */
 function modelRequest(payload, timeout, onDelta) {
+  const usage = {};
   const controller = new AbortController();
   let abortReason = null;
   let timer = setTimeout(() => {
@@ -342,19 +358,33 @@ function modelRequest(payload, timeout, onDelta) {
         if (status < 200 || status >= 300) {
           let errorBody = '';
           try { errorBody = await readBodyLimited(response); } catch {}
+          if (model.format === 'chat' && payload.includeUsage && [400, 422].includes(status) &&
+              /stream_options|include_usage/i.test(errorBody)) {
+            payload = { ...payload, includeUsage: false };
+            continue;
+          }
           const nextLevel = fallbackLevel(model, level, status, errorBody);
           if (nextLevel >= 0) {
             level = nextLevel;
             continue;
+          }
+          if ([400, 422].includes(status) && payload.reasoningEffort && payload.reasoningEffort !== 'auto' &&
+              /reasoning|effort|thinking/i.test(errorBody)) {
+            throw new ProviderError('模型拒绝了推理设置，请在「AI 配置」中将推理强度改为「自动」或其他支持的档位。');
           }
           throw new ProviderError(httpError(status));
         }
 
         const contentType = (response.headers.get('content-type') || '').toLowerCase();
         const streaming = contentType.includes('text/event-stream');
-        const output = streaming
-          ? await readEventStream(response, model.format, onDelta)
-          : responseText(model.format, JSON.parse(await readBodyLimited(response)));
+        let output;
+        if (streaming) {
+          output = await readEventStream(response, model.format, onDelta, payload.plainReply, usage);
+        } else {
+          const json = JSON.parse(await readBodyLimited(response));
+          readUsage(json, usage);
+          output = responseText(model.format, json);
+        }
 
         if (model.test) {
           if (!isOkTestResult(output)) throw new ProviderError('模型未返回要求的 {"ok":true}');
@@ -375,6 +405,7 @@ function modelRequest(payload, timeout, onDelta) {
   };
 
   return {
+    usage,
     result: run(),
     cancel: () => {
       if (!abortReason) abortReason = '已停止生成';

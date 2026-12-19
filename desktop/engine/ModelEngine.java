@@ -36,7 +36,7 @@ public final class ModelEngine {
             var response = client.send(request.POST(HttpRequest.BodyPublishers.ofString(model.body())).build(),
                 HttpResponse.BodyHandlers.ofInputStream());
             try (var reader = new BufferedReader(new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
-                int fallback = ModelProtocol.fallbackLevel(model, level, response.statusCode(), reader);
+                int fallback = ModelProtocol.fallbackLevel(model, level, response.statusCode(), reader, config);
                 if (fallback >= 0) {
                     level = fallback;
                     continue;
