@@ -30,7 +30,7 @@ const dialog = $('dialog');
 const buttons = document.querySelectorAll('[data-shot]');
 buttons.forEach(button => button.onclick = () => {
   buttons.forEach(tab => tab.setAttribute('aria-pressed',String(tab === button)));
-  shot.src = 'assets/' + button.dataset.shot + '.png?v=4';
+  shot.src = 'assets/' + button.dataset.shot + '.png?v=5';
   shot.alt = button.textContent + ' · Windows 暖纸浅色主题实机截图';
 });
 $('.screen').onclick = () => {
