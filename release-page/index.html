@@ -6,8 +6,8 @@
   <title>MNJS 模拟角色 · AI 角色对话与小说创作</title>
   <meta name="description" content="用 MNJS 创建角色，探索故事分支，把对话整理成电子书。支持 Windows 和 Android。">
   <link rel="icon" href="assets/mnjs-icon.svg">
-  <link rel="stylesheet" href="style.css?v=4">
-  <script defer src="page.js?v=5"></script>
+  <link rel="stylesheet" href="style.css?v=6">
+  <script defer src="page.js?v=6"></script>
 </head>
 <body id="top">
 <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -55,24 +55,27 @@
       </div>
     </div>
   </section>
-  <section class="wrap block" id="highlights">
-    <small>功能亮点</small>
-    <h2>从一张角色卡，到一本小说</h2>
-    <div class="features">
-      <article>
-        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="12" cy="10" r="3"/><path d="M6 20c.5-6 11.5-6 12 0"/></svg>
-        <h3>设定角色与世界</h3><p>导入 PNG 或 JSON 角色卡，写下不同的开场白。用世界书记录地名、人物关系和秘密，让角色在对话中想起它们。</p>
-      </article>
-      <article>
-        <svg viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><path d="M6 7.5v9m12-9c0 7-12 1-12 9"/></svg>
-        <h3>试试另一种结局</h3><p>从关键对白开出一条新分支，原来的剧情依然保留。为喜欢的片段绘制插画，随时回到画廊重温。</p>
-      </article>
-      <article>
-        <svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>
-        <h3>把对话装订成书</h3><p>把聊天整理为小说，分章润色，放进本地书架。想在别处阅读时，导出电子书就能带走。</p>
-      </article>
+  <section class="block" id="highlights" aria-labelledby="highlights-title" aria-roledescription="轮播">
+    <h2 id="highlights-title">功能亮点</h2>
+    <div class="poster-controls" role="group" aria-label="选择功能海报">
+      <button class="poster-arrow" aria-label="上一张海报"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+      <div class="poster-tabs">
+        <button aria-pressed="true">角色对话</button>
+        <button aria-pressed="false">AI 绘图</button>
+        <button aria-pressed="false">自接 API</button>
+        <button aria-pressed="false">插件平台</button>
+      </div>
+      <button class="poster-arrow" aria-label="下一张海报"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
     </div>
+    <div class="poster-stage">
+      <button data-position="current"><img loading="lazy" draggable="false" src="assets/poster-chat.png" alt="角色对话：导入角色卡，从任意消息分出新对话，保留原剧情。"></button>
+      <button data-position="next"><img loading="lazy" draggable="false" src="assets/poster-art.png" alt="AI 绘图：长按消息生成剧情插画，在绘图工作台用参考图绘制立绘。"></button>
+      <button data-position="hidden"><img loading="lazy" draggable="false" src="assets/poster-api.png" alt="模型配置：填写服务地址、模型名称和 API Key，测试连接并启用。"></button>
+      <button data-position="prev"><img loading="lazy" draggable="false" src="assets/poster-plugins.png" alt="应用广场：体验预装插件，也可以在插件管理中导入第三方插件。"></button>
+    </div>
+    <div class="poster-hint"><span aria-live="polite" aria-atomic="true">1 / 4</span>左右滑动切换 · 点击海报放大</div>
   </section>
+
   <section id="preview" class="block tint">
     <small>视频演示</small><h2>65 秒上手 MNJS</h2>
     <p class="note">Windows 版无声实录 · 对话使用预设回复，插画通过本地演示接口载入「庄方宜」卡面。</p>
