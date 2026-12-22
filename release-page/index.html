@@ -21,7 +21,7 @@
   <div class="wrap bar">
     <a class="brand" href="#top"><img src="assets/mnjs-icon.svg" alt="" width="36" height="36">MNJS <span>模拟角色</span></a>
     <nav id="links" aria-label="主导航">
-      <a href="#demo">互动体验</a><a href="#highlights">功能亮点</a><a href="#preview">视频演示</a><a href="#faq">常见问题</a>
+      <a href="#demo">实机截图</a><a href="#highlights">功能亮点</a><a href="#preview">视频演示</a><a href="#faq">常见问题</a>
     </nav>
     <div class="actions">
       <a class="icon" href="https://github.com/Queer-l/MNJS--AI-character-card" aria-label="GitHub 项目" title="GitHub 项目">
@@ -43,20 +43,16 @@
         <a class="primary" href="#download"><svg><use href="#down"/></svg>免费下载</a>
         <a class="secondary" href="#preview"><svg><use href="#play"/></svg>观看演示</a>
       </div>
-      <div class="scene" id="demo" aria-label="互动故事示例，剧情为预设内容">
-        <div class="scene-top">
-          <span><i></i>互动体验</span>
-          <button id="music" aria-pressed="false" aria-label="播放背景音乐" title="播放背景音乐">
-            <svg viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4"/></svg>
-          </button>
+      <div id="demo">
+        <div class="screens" role="group" aria-label="桌面版实机截图">
+          <button aria-pressed="true" data-shot="cards">角色卡</button>
+          <button aria-pressed="false" data-shot="plaza">应用广场</button>
+          <button aria-pressed="false" data-shot="studio">绘图工作台</button>
+          <button aria-pressed="false" data-shot="game">狼人杀</button>
         </div>
-        <audio src="assets/mist.mp3" loop preload="none"></audio>
-        <div class="chapter"><small>CHAPTER 01</small>雾港来信</div>
-        <div class="story">
-          <div class="speaker">星澜 <span>守灯人</span></div>
-          <p aria-live="polite" id="line">你也看见那颗流星了吗？它落下的地方，是一座只在退潮时出现的岛。</p>
-          <div id="choices"><button>带我去看看吧。</button><button>你以前去过那里吗？</button></div>
-        </div>
+        <button class="screen" aria-label="放大当前截图"><img id="shot" src="assets/cards.png" width="1310" height="680" alt="角色卡 · Windows 实机截图"></button>
+        <p class="caption">Windows 版实机截图 · 使用示例角色卡 · 点击图片放大</p>
+        <dialog aria-label="实机截图大图"><button aria-label="关闭大图">×</button><img alt=""></dialog>
       </div>
     </div>
   </section>
@@ -79,7 +75,8 @@
     </div>
   </section>
   <section id="preview" class="block tint">
-    <small>视频演示</small><h2>看看 MNJS 怎么用</h2>
+    <small>视频演示</small><h2>75 秒体验 MNJS</h2>
+    <p class="note">早期版本实录，部分入口在新版中有所调整。</p>
     <video controls playsinline preload="metadata" src="assets/MNJS-PV-Final.mp4" aria-label="MNJS 产品演示"></video>
   </section>
   <section id="download" class="block wrap">
