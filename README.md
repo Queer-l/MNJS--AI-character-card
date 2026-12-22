@@ -17,7 +17,7 @@
   <a href="LICENSE">非商用许可证</a>
 </p>
 
-MNJS 是一款本地优先的 AI 角色对话与小说创作工具。角色卡、会话和书架保存在设备上。使用 AI 对话需要自行配置模型服务，也可以先离线阅读教程、编辑角色卡或玩一局「谁是卧底」。
+MNJS 是一款本地优先的 AI 角色对话与小说创作工具。角色卡、会话和书架保存在设备上。使用 AI 对话需要自行配置模型服务，也可以先离线阅读教程、编辑角色卡或玩其他游戏。
 
 <p align="center">
   <a href="release-page/assets/cards.png"><img src="release-page/assets/cards.png" width="100%" alt="MNJS Windows 版角色卡列表，可按名称、标签和设定搜索已导入的角色"></a>
