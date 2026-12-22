@@ -41,3 +41,18 @@ $('.screen').onclick = () => {
   dialog.scrollLeft = 0;
 };
 dialog.onclick = () => dialog.close();
+
+const copyQQ = $('#copy-qq');
+let resetCopy;
+copyQQ.onclick = async () => {
+  const number = $('#qq');
+  try {
+    await navigator.clipboard.writeText(number.textContent);
+    copyQQ.textContent = '已复制';
+  } catch {
+    window.getSelection().selectAllChildren(number);
+    copyQQ.textContent = '请手动复制';
+  }
+  clearTimeout(resetCopy);
+  resetCopy = setTimeout(() => { copyQQ.textContent = '复制号码'; }, 2500);
+};
