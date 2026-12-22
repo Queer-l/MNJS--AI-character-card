@@ -19,6 +19,28 @@
 
 MNJS 是一款本地优先的 AI 角色对话与小说创作工具。角色卡、会话和书架保存在设备上。使用 AI 对话需要自行配置模型服务，也可以先离线阅读教程、编辑角色卡或玩一局「谁是卧底」。
 
+<p align="center">
+  <a href="release-page/assets/cards.png"><img src="release-page/assets/cards.png" width="100%" alt="MNJS Windows 版角色卡列表，可按名称、标签和设定搜索已导入的角色"></a>
+</p>
+<p align="center">
+  Windows 版实机截图 · 图中角色卡需自行导入 · <a href="https://queer-l.github.io/MNJS--AI-character-card/#preview">观看 65 秒无声演示</a>
+</p>
+
+<details>
+<summary>展开功能海报 · 角色对话、AI 绘图、自接 API、插件平台</summary>
+
+<p align="center">
+  <a href="release-page/assets/poster-chat.png"><img src="release-page/assets/poster-chat.png" width="48%" alt="角色对话：从一条消息分出新对话，保留原来的剧情"></a>
+  <a href="release-page/assets/poster-art.png"><img src="release-page/assets/poster-art.png" width="48%" alt="AI 绘图：为对话生成剧情插画，或用参考图绘制角色立绘"></a>
+</p>
+
+<p align="center">
+  <a href="release-page/assets/poster-api.png"><img src="release-page/assets/poster-api.png" width="48%" alt="模型配置：填写服务地址、模型名和 API Key，测试连接后启用"></a>
+  <a href="release-page/assets/poster-plugins.png"><img src="release-page/assets/poster-plugins.png" width="48%" alt="插件平台：在应用广场打开预装插件，或通过插件管理导入第三方插件"></a>
+</p>
+
+</details>
+
 ## 非商用许可
 
 MNJS 的原创软件代码采用 [PolyForm Noncommercial License 1.0.0](LICENSE)。你可以为非商业目的使用、修改和分享软件。将 MNJS 用于商业产品或收费服务前，请先向权利人取得单独授权。许可证另行列明了教育机构、慈善组织等机构的许可范围。
@@ -101,6 +123,14 @@ MNJS 的原创软件代码采用 [PolyForm Noncommercial License 1.0.0](LICENSE)
 阅读器会记住章节，并在本机保留段落与段内位置。点击目录旁的「设置」即可调整字号、字体和阅读主题，或在本章内搜索。第一次使用时，可以先读书架里的《MNJS 使用教程手册》。
 
 ## 应用广场
+
+在应用广场里，你可以导入角色卡、打开书架，或进入绘图工作台为角色画一张立绘。
+
+<p align="center">
+  <a href="release-page/assets/plaza.png"><img src="release-page/assets/plaza.png" width="48%" alt="应用广场实机截图，按创作工具、阅读空间和娱乐游戏浏览应用"></a>
+  <a href="release-page/assets/studio.png"><img src="release-page/assets/studio.png" width="48%" alt="绘图工作台实机截图，左侧设置绘图参数，右侧预览角色立绘"></a>
+</p>
+<p align="center">应用广场与绘图工作台 · 点击图片查看大图</p>
 
 ### 绘图工作台与画廊
 
