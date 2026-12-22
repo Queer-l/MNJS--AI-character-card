@@ -6,8 +6,8 @@
   <title>MNJS 模拟角色 · AI 角色对话与小说创作</title>
   <meta name="description" content="用 MNJS 创建角色，探索故事分支，把对话整理成电子书。支持 Windows 和 Android。">
   <link rel="icon" href="assets/mnjs-icon.svg">
-  <link rel="stylesheet" href="style.css">
-  <script defer src="page.js"></script>
+  <link rel="stylesheet" href="style.css?v=3">
+  <script defer src="page.js?v=3"></script>
 </head>
 <body id="top">
 <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -48,9 +48,9 @@
           <button aria-pressed="true" data-shot="cards">角色卡</button>
           <button aria-pressed="false" data-shot="plaza">应用广场</button>
           <button aria-pressed="false" data-shot="studio">绘图工作台</button>
-          <button aria-pressed="false" data-shot="game">狼人杀</button>
+          <button aria-pressed="false" data-shot="gallery">画廊</button>
         </div>
-        <button class="screen" aria-label="放大当前截图"><img id="shot" src="assets/cards.png" width="1310" height="680" alt="角色卡 · Windows 实机截图"></button>
+        <button class="screen" aria-label="放大当前截图"><img id="shot" src="assets/cards.png?v=3" width="1310" height="754" alt="角色卡 · Windows 实机截图"></button>
         <p class="caption">Windows 版实机截图 · 使用示例角色卡 · 点击图片放大</p>
         <dialog aria-label="实机截图大图"><button aria-label="关闭大图">×</button><img alt=""></dialog>
       </div>
@@ -75,9 +75,9 @@
     </div>
   </section>
   <section id="preview" class="block tint">
-    <small>视频演示</small><h2>75 秒体验 MNJS</h2>
-    <p class="note">早期版本无声实录，部分入口在新版中有所调整。</p>
-    <video controls playsinline preload="metadata" src="assets/MNJS-demo-silent.mp4" aria-label="MNJS 产品演示（无声版）"></video>
+    <small>视频演示</small><h2>从角色卡到故事插画</h2>
+    <p class="note">Windows 版无声实录 · 绘图工作台通过本地演示接口载入示例图。</p>
+    <video controls playsinline preload="metadata" poster="assets/studio.png?v=3" src="assets/MNJS-studio-demo.mp4" aria-label="角色筛选、绘图工作台与画廊演示（无声版）"></video>
   </section>
   <section id="download" class="block wrap">
     <small>MNJS · v0.5.1</small><h2>选择你的设备</h2>
@@ -99,12 +99,13 @@
     <details><summary>使用 AI 功能需要付费吗？</summary><p>应用可免费下载。AI 对话和绘图需要自行配置模型服务，费用由服务商决定。进入「设置 → 模型配置」，填写接口地址、模型名称和 API Key，测试连接后启用。</p></details>
     <details><summary>第一次打开，为什么没有角色？</summary><p>安装包不附带角色卡。前往「应用广场」创建角色，或从 <a href="https://github.com/Queer-l/MNJS--AI-character-card/tree/main/cards/characters">角色卡目录 ↗</a> 下载 PNG 原文件再导入。截图会丢失角色设定。</p></details>
     <details><summary>我的对话和作品保存在哪里？</summary><p>角色卡、对话、书架和画廊保存在本机。使用在线模型时，相关对话内容、提示词或参考图会发送给你配置的服务商。更换设备前请先导出备份。</p></details>
-    <div class="feedback" id="feedback">
-      <span>反馈 QQ：<strong id="qq">3487574457</strong></span>
-      <button type="button" id="copy-qq" aria-live="polite">复制号码</button>
-    </div>
   </section>
 </main>
-<footer class="wrap bar"><a class="brand" href="#top"><img src="assets/mnjs-icon.svg" width="28" height="28" alt="">MNJS</a><a href="https://github.com/Queer-l/MNJS--AI-character-card/issues">反馈问题 ↗</a><a href="#top">回到顶部 ↑</a></footer>
+<footer class="wrap bar">
+  <a class="brand" href="#top"><img src="assets/mnjs-icon.svg" width="28" height="28" alt="">MNJS</a>
+  <span id="feedback">反馈 QQ：<strong id="qq">3487574457</strong></span>
+  <a href="https://github.com/Queer-l/MNJS--AI-character-card/issues">反馈问题 ↗</a>
+  <a href="#top">回到顶部 ↑</a>
+</footer>
 </body>
 </html>

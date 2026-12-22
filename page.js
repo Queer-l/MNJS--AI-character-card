@@ -30,7 +30,7 @@ const dialog = $('dialog');
 const buttons = document.querySelectorAll('[data-shot]');
 buttons.forEach(button => button.onclick = () => {
   buttons.forEach(tab => tab.setAttribute('aria-pressed',String(tab === button)));
-  shot.src = 'assets/' + button.dataset.shot + '.png';
+  shot.src = 'assets/' + button.dataset.shot + '.png?v=3';
   shot.alt = button.textContent + ' · Windows 实机截图';
 });
 $('.screen').onclick = () => {
@@ -41,18 +41,3 @@ $('.screen').onclick = () => {
   dialog.scrollLeft = 0;
 };
 dialog.onclick = () => dialog.close();
-
-const copyQQ = $('#copy-qq');
-let resetCopy;
-copyQQ.onclick = async () => {
-  const number = $('#qq');
-  try {
-    await navigator.clipboard.writeText(number.textContent);
-    copyQQ.textContent = '已复制';
-  } catch {
-    window.getSelection().selectAllChildren(number);
-    copyQQ.textContent = '请手动复制';
-  }
-  clearTimeout(resetCopy);
-  resetCopy = setTimeout(() => { copyQQ.textContent = '复制号码'; }, 2500);
-};
