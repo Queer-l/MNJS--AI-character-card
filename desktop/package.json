@@ -1,6 +1,7 @@
 {
   "name": "dzmm-personal",
   "version": "0.5.1",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "private": true,
   "description": "MNJS（模拟角色）",
   "main": "src/main.cjs",

@@ -23,6 +23,7 @@ New-Item -ItemType Directory -Force -Path $application | Out-Null
 
 try {
     Copy-Item -Path "$electron/*" -Destination $bundle -Recurse -Force
+    Copy-Item -LiteralPath "$PSScriptRoot/../LICENSE" -Destination "$bundle/LICENSE-MNJS.txt"
     Rename-Item -LiteralPath "$bundle/electron.exe" -NewName 'MNJS.exe'
     & "$PSScriptRoot/set-exe-icon.ps1" -Executable "$bundle/MNJS.exe" -Icon "$PSScriptRoot/mnjs-icon.ico"
     Copy-Item -LiteralPath "$PSScriptRoot/src", "$PSScriptRoot/package.json" -Destination $application -Recurse

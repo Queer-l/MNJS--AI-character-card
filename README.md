@@ -13,10 +13,19 @@
   <a href="https://github.com/Queer-l/MNJS--AI-character-card/releases/latest/download/MNJS-windows-x64.zip"><strong>下载 Windows 版</strong></a> ·
   <a href="https://github.com/Queer-l/MNJS--AI-character-card/releases/latest/download/MNJS-android.apk"><strong>下载 Android 版</strong></a> ·
   <a href="https://github.com/Queer-l/MNJS--AI-character-card/releases">版本记录</a> ·
-  <a href="https://github.com/Queer-l/MNJS--AI-character-card/tree/main/cards/characters">浏览角色卡</a>
+  <a href="https://github.com/Queer-l/MNJS--AI-character-card/tree/main/cards/characters">浏览角色卡</a> ·
+  <a href="LICENSE">非商用许可证</a>
 </p>
 
 MNJS 是一款本地优先的 AI 角色对话与小说创作工具。角色卡、会话和书架保存在设备上。使用 AI 对话需要自行配置模型服务，也可以先离线阅读教程、编辑角色卡或玩一局「谁是卧底」。
+
+## 非商用许可
+
+MNJS 的原创软件代码采用 [PolyForm Noncommercial License 1.0.0](LICENSE)。你可以为非商业目的使用、修改和分享软件。将 MNJS 用于商业产品或收费服务前，请先向权利人取得单独授权。许可证另行列明了教育机构、慈善组织等机构的许可范围。
+
+分发原版或修改版时，请附上许可证全文或[官方链接](https://polyformproject.org/licenses/noncommercial/1.0.0)，并一并提供原作者随软件提供的所有以 `Required Notice:` 开头的声明。
+
+第三方依赖、角色卡、图片和音乐等内容按各自的授权条款使用。使用模型服务还需遵守服务商的条款。
 
 ## 安装与首次对话
 

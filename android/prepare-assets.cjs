@@ -4,6 +4,7 @@ const path = require('node:path');
 const shared = path.resolve(__dirname, '../shared');
 const web = path.resolve(process.argv[2], 'web');
 fs.mkdirSync(web, { recursive: true });
+fs.copyFileSync(path.join(__dirname, '../LICENSE'), path.resolve(process.argv[2], 'LICENSE-MNJS.txt'));
 
 for (const name of ['launch.js', 'reading.js', 'art-ui.js', 'ui.js', 'battle-meadow.png', 'style.css', 'mnjs-icon.svg', 'bgm', 'presets', 'plugins/games', 'plugins/images']) {
   fs.cpSync(path.join(shared, 'web', name), path.join(web, name), { recursive: true });
