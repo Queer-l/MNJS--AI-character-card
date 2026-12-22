@@ -30,8 +30,8 @@ const dialog = $('dialog');
 const buttons = document.querySelectorAll('[data-shot]');
 buttons.forEach(button => button.onclick = () => {
   buttons.forEach(tab => tab.setAttribute('aria-pressed',String(tab === button)));
-  shot.src = 'assets/' + button.dataset.shot + '.png?v=3';
-  shot.alt = button.textContent + ' · Windows 实机截图';
+  shot.src = 'assets/' + button.dataset.shot + '.png?v=4';
+  shot.alt = button.textContent + ' · Windows 暖纸浅色主题实机截图';
 });
 $('.screen').onclick = () => {
   const image = dialog.querySelector('img');
