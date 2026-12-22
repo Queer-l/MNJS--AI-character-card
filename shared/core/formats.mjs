@@ -158,6 +158,7 @@ function roleToCardV2(role) {
         keys: Array.isArray(entry.keys) ? entry.keys : [],
         content: entry.content || '',
         enabled: entry.enabled !== false,
+        extensions: { mnjs: { priority: entry.priority ?? 0 } },
         insertion_order: idx
       }))
     };
@@ -298,7 +299,9 @@ function parseCharacterCard(raw) {
     const keys = Array.isArray(entry.keys) ? entry.keys.map(k => String(k || '').trim()).filter(Boolean) : [];
     const content = String(entry.content || '').trim();
     if (keys.length && content) {
-      lorebook.push({ keys, content: content.slice(0, 4000), enabled: entry.enabled !== false });
+      const priority = entry.extensions?.mnjs?.priority ?? entry.priority;
+      lorebook.push({ keys, content: content.slice(0, 4000), enabled: entry.enabled !== false,
+        ...(Number.isInteger(priority) && priority > 0 && priority <= 100 ? { priority } : {}) });
     }
   }
 

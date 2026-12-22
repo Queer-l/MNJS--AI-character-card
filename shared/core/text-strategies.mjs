@@ -14,16 +14,25 @@ export function chapterStrategy(defaultTitle) {
   };
 }
 
-export function conversationStrategy({minReply, maxReply}) {
+// 字数超限时正文已经可用，不触发 JSON 格式修复。
+export class ReplyLengthError extends Error {
+  constructor(reply, count) {
+    super('模型回复为 ' + count + ' 字，超出设置范围，回复和总结未更新');
+    this.reply = reply;
+  }
+}
+
+export function conversationStrategy({minReply, maxReply, replyLimitMode}) {
   return {
     type: 'conversation',
+    isLimitError: error => error instanceof ReplyLengthError,
     schema: stringSchema('reply'),
     validate(data) {
       const reply = data?.reply ?? data?.回复;
       if (typeof reply !== 'string' || !reply.trim()) throw new Error('reply 必须是非空字符串');
       const count = Array.from(reply.trim()).length;
-      if ((minReply != null && count < minReply) || (maxReply != null && count > maxReply)) {
-        throw new Error('模型回复为 ' + count + ' 字，超出设置范围，回复和总结未更新');
+      if (replyLimitMode !== 'soft' && ((minReply != null && count < minReply) || (maxReply != null && count > maxReply))) {
+        throw new ReplyLengthError(reply.trim(), count);
       }
       return { reply: reply.trim() };
     }

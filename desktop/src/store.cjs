@@ -13,17 +13,22 @@ const { createStoreWithStorage } = require('../../shared/core/store.mjs');
  * @param {import('electron').SafeStorage} encryption Electron safeStorage 实例
  */
 function createStore(file, encryption) {
-  return createStoreWithStorage({
-    read: () => fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null,
-    write: content => {
-      const temp = `${file}.${randomUUID()}.tmp`;
-      try {
-        fs.writeFileSync(temp, content, { mode: 0o600, flush: true });
-        fs.renameSync(temp, file);
-      } finally {
-        fs.rmSync(temp, { force: true });
-      }
+  const drafts = file + '.drafts';
+  const read = path => fs.existsSync(path) ? fs.readFileSync(path, 'utf8') : null;
+  function write(path, content) {
+    const temp = `${path}.${randomUUID()}.tmp`;
+    try {
+      fs.writeFileSync(temp, content, { mode: 0o600, flush: true });
+      fs.renameSync(temp, path);
+    } finally {
+      fs.rmSync(temp, { force: true });
     }
+  }
+  return createStoreWithStorage({
+    read: () => read(file),
+    write: content => write(file, content),
+    readDrafts: () => read(drafts),
+    writeDrafts: content => write(drafts, content)
   }, {
     isEncryptionAvailable: () => encryption.isEncryptionAvailable() && encryption.getSelectedStorageBackend?.() !== 'basic_text',
     encrypt: key => encryption.encryptString(key).toString('base64'),

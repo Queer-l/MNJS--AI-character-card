@@ -4,17 +4,19 @@
  * 流式对话生成与 JSON 自动修复、AI 抽卡/补全、PNG/JSON 角色卡导入导出、
  * 工作区备份迁移、AI 小说润色与多格式导出，并统一注册所有 IPC / 桥接动作。
  */
-import { endpoint, field, latestMemory, readChatOptions } from './store.mjs';
-import { plainReplyText } from './stream-reply.mjs';
+import { endpoint, field, latestMemory, memorySnapshot, memoryFields, readChatOptions } from './store.mjs';
+import { matchLorebook, narrativeFields, numericFields, narrativePrompt, rewritePrompt } from './narrative.mjs';
+import { extractStreamingReply, plainReplyText } from './stream-reply.mjs';
 import { createMemoryManager, historyWindow } from './memory.mjs';
 import { registerRoulette } from './roulette.mjs';
+import { registerArt } from './art.mjs';
 import { registerPlugins } from './plugins.mjs';
 import { registerMoments } from './moments.mjs';
 import { registerWerewolf } from './werewolf.mjs';
 import { registerUndercover } from './undercover.mjs';
 import { registerBattle } from './battle.mjs';
 import { requestStructuredOutput, OutputError } from './model-output.mjs';
-import { conversationStrategy, chapterStrategy, roleStrategy } from './text-strategies.mjs';
+import { ReplyLengthError, conversationStrategy, chapterStrategy, roleStrategy } from './text-strategies.mjs';
 import {
   isPng, toBase64, fromBase64,
   embedRoleInPng, extractCharaFromPng, parseCharacterCard,
@@ -46,11 +48,12 @@ function saveAttachment(file) {
  */
 function createWorkspace({
   store, modelRequest, saveImage, saveAudio, saveText, saveBinary, saveRolePng = saveBinary,
-  readImageBytes, writeImageBytes, cleanupUnusedImages, cleanupUnusedAudio, ttsRequest, notify, plugins
+  readImageBytes, writeImageBytes, cleanupUnusedImages, cleanupUnusedAudio, ttsRequest, imageRequest, saveArtFile = saveBinary, notify, plugins
 }) {
   let running;
   const memory = createMemoryManager({ store, modelRequest, notify, sessionProfile });
   const timers = new Map();
+  let drawing;
 
   function withProfilesUnlocked(change, editedId) {
     if (running) throw new Error('生成期间无法修改、切换或删除配置');
@@ -68,32 +71,11 @@ function createWorkspace({
     const pending = timers.get(id);
     if (!pending) return;
     clearTimeout(pending.timer);
+    store.saveDraft(id, pending.text);
     timers.delete(id);
-    store.editSession(id, session => { session.draft = pending.text; });
   }
 
-  /**
-   * 扫描最近 6 条历史消息与当前用户输入，匹配并返回角色世界书中被关键词触发的词条。
-   * @param {object} character 当前会话角色快照
-   * @param {Array<{ role: string, text: string }>} priorMessages 历史消息列表
-   * @param {string} currentText 本轮用户输入
-   * @returns {Array<{ keys: string[], content: string }>}
-   */
-  function matchLorebook(character, priorMessages, currentText) {
-    const entries = character?.lorebook;
-    if (!Array.isArray(entries) || !entries.length) return [];
-    const haystack = [
-      ...priorMessages.slice(-6).map(m => m.text || ''),
-      currentText || ''
-    ].join('\n').toLowerCase();
-    return entries.filter(entry =>
-      entry.enabled !== false &&
-      Array.isArray(entry.keys) &&
-      entry.keys.some(k => k && haystack.includes(k.toLowerCase()))
-    );
-  }
-
-  function conversationPrompt(session, general, triggeredLore, plain) {
+  function conversationPrompt(session, general, triggeredLore, options, guidance) {
     const character = session.character;
     const persona = session.persona;
     const prompt = session.promptPresetId == null ? general.prompt
@@ -103,12 +85,15 @@ function createWorkspace({
       persona && `用户人设（${persona.name}）：\n${persona.description}`,
       character && '角色设定：\n' + character.prompt,
       character?.attachment && '补充角色设定（JSON）：\n' + character.attachment.content,
-      triggeredLore.length && '触发的世界书设定：\n' + triggeredLore.map(e => `[${e.keys.join(' / ')}]\n${e.content}`).join('\n\n'),
-      character?.greeting && '对话已从这句开场白开始：\n' + character.greeting,
-      '短期总结：\n' + (session.shortSummary || '（空）'),
-      '长期总结：\n' + (session.longSummary || '（空）'),
-      '前置提示词：\n' + (session.prePrompt || '（空）'),
-      plain ? '直接输出本轮对话正文，不要添加字段名、代码块、总结或思考过程。'
+      triggeredLore.length && '触发的世界书设定：\n' + triggeredLore.map(m => m.line).join('\n\n'),
+      session.openingSummary && session.openingSummary !== '暂无' && options.greetingMode !== 'full'
+        ? '开场事实（非当前场景）：\n' + session.openingSummary
+        : character?.greeting && '对话已从这句开场白开始：\n' + character.greeting,
+      ...['longSummary','relationshipSummary','shortSummary','sceneSummary','pendingSummary']
+        .map(k => session[k] && session[k] !== '暂无' && memoryFields[k] + '：\n' + session[k]),
+      session.prePrompt && '前置提示词：\n' + session.prePrompt,
+      guidance,
+      options.replyFormat === 'text' ? '直接输出本轮对话正文，不要添加字段名、代码块、总结或思考过程。'
         : '只返回一个 JSON 对象 {"reply":"本轮回复"}。reply 是面向用户的正文，正确转义引号、反斜杠和换行。不输出总结、其他字段或代码块。',
       general.minReply !== null && `正文最少 ${general.minReply} 个字符。`,
       general.maxReply !== null && `正文最多 ${general.maxReply} 个字符。`,
@@ -354,6 +339,7 @@ function createWorkspace({
   }
 
   async function exportBackup() {
+    flushDrafts();
     const backup = store.exportBackupData();
     const images = {};
     if (readImageBytes) {
@@ -370,6 +356,7 @@ function createWorkspace({
   }
 
   function importBackup(file, mode = 'merge') {
+    if (drawing?.busy()) throw new Error('请先等待绘图结束或取消绘图');
     if (!(file?.bytes instanceof ArrayBuffer) || !file.bytes.byteLength || file.bytes.byteLength > 64 * 1024 * 1024) {
       throw new Error('备份文件须在 64 MB 以内');
     }
@@ -388,6 +375,7 @@ function createWorkspace({
       }
     }
     if (running) throw new Error('请先停止对话生成');
+    flushDrafts();
     memory.clear();
     store.importBackupData(backup, mode === 'replace' ? 'replace' : 'merge');
     return {
@@ -405,39 +393,102 @@ function createWorkspace({
    * 发起一轮流式对话生成：组装混合上下文、推送 delta 打字机事件、校验并自动修复 JSON，
    * 先保存正文，再按需异步整理记忆。
    */
-  function generateReply(id, message, profile, replyIndex) {
-    const general = store.snapshot().general;
+  function commitAnswer(id, { text, input, replyIndex, loreIndices, stats }) {
+    persistDraft(id);
+    store.editSession(id, session => {
+      const message = { role: 'user', text: input };
+      const answer = { role: 'assistant', text, ...(stats && { stats }),
+        ...(loreIndices?.length && { loreIndices }) };
+      if (replyIndex === undefined) {
+        session.messages.push(message, answer);
+        if (session.draft === input) session.draft = '';
+      } else {
+        const previous = session.messages[replyIndex];
+        const userText = session.messages[replyIndex - 1].text;
+        const variants = previous.variants?.map(variant => ({ userText, ...variant })) ?? [{
+          userText, text: previous.text, stats: previous.stats, loreIndices: previous.loreIndices,
+          summary: memorySnapshot(session)
+        }];
+        answer.variants = [...variants, { userText: input, text, stats, loreIndices: answer.loreIndices }];
+        answer.activeVariant = variants.length;
+        Object.assign(session, memorySnapshot(latestMemory(session.messages.slice(0, replyIndex - 1))));
+        session.messages[replyIndex - 1] = message;
+        session.messages[replyIndex] = answer;
+      }
+      delete session.recovery;
+      session.updatedAt = Date.now();
+    });
+  }
+
+  function recoverReply(id, action) {
+    if (running) throw new Error('请等待本轮生成结束');
+    const session = store.getSession(id);
+    const pending = session.recovery;
+    if (!pending) throw new Error('没有暂存回复');
+    if (action === 'discard') return store.editSession(id, s => { delete s.recovery; });
+    const { replyIndex, count, text, input, rewrite } = pending;
+    if (count !== session.messages.length || (replyIndex !== undefined &&
+        (replyIndex !== count - 1 || session.messages[replyIndex]?.role !== 'assistant' ||
+         session.messages[replyIndex - 1]?.role !== 'user'))) throw new Error('对话已改变，请复制后丢弃暂存内容');
+    const message = { role: 'user', text: field(input, '消息', 16000) };
+    if (action === 'retry') return generateReply(id, message, sessionProfile(id), replyIndex, rewrite);
+    if (!text?.trim()) throw new Error('没有可用正文');
+    if (action === 'continue') return generateReply(id, message, sessionProfile(id), replyIndex, undefined, text);
+    if (action !== 'keep') throw new Error('无效操作');
+    if (replyIndex !== undefined) memory.cancel(id);
+    commitAnswer(id, pending);
+    if (store.sessionProfileId(id)) memory.automatic(id);
+  }
+
+  function generateReply(id, message, profile, replyIndex, rewrite, prefix = '') {
+    const general = { ...store.snapshot().general };
     const session = store.getSession(id);
     const profileId = store.sessionProfileId(id);
     const options = { ...store.getProfile(profileId).chatOptions, ...session.chatOptions };
+    if (options.lengthMode === 'manual') {
+      general.minReply = options.minReply ?? null;
+      general.maxReply = options.maxReply ?? null;
+    }
     const plain = options.replyFormat === 'text';
     const prior = replyIndex === undefined ? session.messages : session.messages.slice(0, replyIndex - 1);
     const context = replyIndex === undefined ? session : {
-      ...session, messages: prior, shortSummary: '', longSummary: '', summaryCoveredMessages: 0, ...latestMemory(prior)
+      ...session, messages: prior, ...memorySnapshot(latestMemory(prior))
     };
     const { offset, omitted } = historyWindow(context, general);
     if (omitted) notify({ type: 'history-limit', id });
     const history = prior.slice(offset).map(({ role, text }) => ({ role, text }));
-    const triggeredLore = matchLorebook(context.character, prior, message.text);
+    const triggeredLore = matchLorebook(context.character, prior, message.text, options);
+    const guidance = [
+      narrativePrompt(history, options, context.character, general),
+      rewritePrompt(rewrite, session.messages[replyIndex]?.text)
+    ].filter(Boolean).join('\n');
     const payload = {
       ...profile,
       reasoningEffort: options.reasoningEffort,
       plainReply: plain,
       includeUsage: options.showStats === 'on',
-      temperature: general.temperature,
-      topP: general.topP,
-      maxTokens: general.maxTokens,
-      messages: [...history, message],
-      system: conversationPrompt(context, general, triggeredLore, plain) +
+      temperature: options.temperature ?? general.temperature,
+      topP: options.topP ?? general.topP,
+      maxTokens: options.maxTokens ?? general.maxTokens,
+      frequencyPenalty: options.frequencyPenalty,
+      presencePenalty: options.presencePenalty,
+      repetitionPenalty: options.repetitionPenalty,
+      messages: prefix ? [...history, message, { role: 'assistant', text: prefix },
+        { role: 'user', text: '接着上一条未完成的正文继续写，只输出后续内容，不复述已有部分。' }] : [...history, message],
+      system: conversationPrompt(context, general, triggeredLore, options, guidance) +
         (omitted ? '\n有部分早期原文未纳入本轮上下文，无法确认的细节请向用户询问。' : '')
     };
-    const text = message.text;
+    const pending = { input: message.text, replyIndex, rewrite, count: session.messages.length,
+      loreIndices: triggeredLore.map(m => m.index) };
     const started = performance.now();
     const elapsed = () => Math.round(performance.now() - started);
-    let firstMs;
-    const onDelta = streamText => {
+    let firstMs, partial = '', original = '', failure;
+    const onDelta = (streamText, buffered = false) => {
+      if (buffered) { partial = streamText; return; }
+      if (generation.cancelled) return;
       if (streamText.trim()) firstMs ??= elapsed();
-      if (!generation.cancelled) notify({ type: 'delta', id, text: streamText });
+      partial = streamText;
+      notify({ type: 'delta', id, text: prefix + streamText });
     };
     const generation = { id, request: null, cancelled: false, cancel() {
       generation.cancelled = true;
@@ -447,6 +498,13 @@ function createWorkspace({
     running = generation;
     let committed = false;
     const strategy = conversationStrategy(general);
+    if (prefix) {
+      const validate = strategy.validate;
+      strategy.validate = data => {
+        const tail = data?.reply ?? data?.回复;
+        return validate(typeof tail === 'string' && tail.trim() ? { reply: prefix + tail } : data);
+      };
+    }
     const requests = [];
     const onRequest = request => {
       generation.request = request;
@@ -462,7 +520,10 @@ function createWorkspace({
       return requestStructuredOutput({
         modelRequest, payload, timeout: 180000, onDelta, strategy, onRequest,
         cancelled: () => generation.cancelled,
-        onRepair: () => notify({ type: 'repair', id })
+        onRepair: raw => {
+          original = plainReplyText(raw);
+          notify({ type: 'repair', id });
+        }
       });
     }
     requestReply().then(result => {
@@ -474,40 +535,35 @@ function createWorkspace({
         stats.outputTokens = requests.reduce((sum, r) => sum + r.usage.outputTokens, 0);
       }
       if (requests.length > 1) stats.repaired = true;
-      persistDraft(id);
-      store.editSession(id, session => {
-        const answer = { role: 'assistant', text: reply, stats };
-        if (replyIndex === undefined) {
-          session.messages.push(message, answer);
-        } else {
-          const previous = session.messages[replyIndex];
-          const userText = session.messages[replyIndex - 1].text;
-          const variants = previous.variants?.map(variant => ({ userText, ...variant })) ?? [{
-            userText, text: previous.text, stats: previous.stats, summary: {
-              shortSummary: session.shortSummary, longSummary: session.longSummary,
-              summaryCoveredMessages: session.summaryCoveredMessages ?? 0
-            }
-          }];
-          answer.variants = [...variants, { userText: text, text: reply, stats }];
-          answer.activeVariant = variants.length;
-          session.messages[replyIndex - 1] = message;
-          session.messages[replyIndex] = answer;
-          session.shortSummary = context.shortSummary;
-          session.longSummary = context.longSummary;
-          session.summaryCoveredMessages = context.summaryCoveredMessages;
-        }
-        if (replyIndex === undefined && session.draft === text) session.draft = '';
-        session.updatedAt = Date.now();
-      });
+      commitAnswer(id, { ...pending, text: reply, stats });
       committed = true;
     }).catch(error => {
+      failure = error;
       if (!generation.cancelled && error.message !== '已停止生成') {
         notify({ type: 'error', id, message: error.message,
           originalOutput: error instanceof OutputError ? error.originalOutput : undefined });
       }
     }).finally(() => {
+      if (!committed) {
+        const raw = failure instanceof ReplyLengthError ? '' : original;
+        const body = raw ? extractStreamingReply(raw) || partial : partial;
+        const text = failure instanceof ReplyLengthError ? failure.reply : body.trim() ? prefix + body : '';
+        if (text || raw) {
+          const reason = generation.cancelled ? '已停止生成' : failure instanceof ReplyLengthError
+            ? '字数超出设置范围' : raw ? '格式修复失败' : '生成中断';
+          try {
+            store.editSession(id, s => { s.recovery = { ...pending, text, reason, ...(raw && { raw }) }; });
+          } catch (error) {
+            notify({ type: 'error', id, message: '暂存失败，请复制回复。' + error.message, originalOutput: text || raw });
+          }
+        }
+      }
       running = null;
-      notify({ type: 'done', id });
+      const current = store.getSession(id);
+      notify({ type: 'done', id, committed, count: current.messages.length,
+        tail: committed ? current.messages.slice(-2) : [],
+        changes: { ...memorySnapshot(current), updatedAt: current.updatedAt, recovery: current.recovery ?? null,
+          draft: timers.get(id)?.text ?? current.draft } });
       if (committed && !generation.cancelled && store.sessionProfileId(id) === profileId) {
         memory.automatic(id);
       }
@@ -515,10 +571,13 @@ function createWorkspace({
   }
 
   function register(handle) {
+    drawing = registerArt(handle, { store, modelRequest, imageRequest, readImageBytes, saveArtFile });
     handle('load', () => {
       const snapshot = store.snapshot();
-      snapshot.sessions = snapshot.sessions.map(session => timers.has(session.id)
-        ? { ...session, draft: timers.get(session.id).text } : session);
+      snapshot.chatFields = { narrativeFields, numericFields, memoryFields };
+      snapshot.sessions = snapshot.sessions.map(session => ({
+        ...session, draft: timers.get(session.id)?.text ?? session.draft
+      }));
       snapshot.memoryStatus = Object.fromEntries(snapshot.sessions.map(s => [s.id, memory.status(s.id)]));
       return snapshot;
     });
@@ -623,7 +682,11 @@ function createWorkspace({
         if (input[name] === null) files[name] = null;
         else if (input[name] !== undefined) {
           try {
-            if (name === 'attachment') files[name] = saveAttachment(input[name]);
+            if ((name === 'cover' || name === 'background') && input[name]?.artId) {
+              const item = store.getArt(input[name].artId);
+              if (!item) throw new Error('画廊图片已删除');
+              files[name] = item.image;
+            } else if (name === 'attachment') files[name] = saveAttachment(input[name]);
             else if (name === 'music') {
               if (!saveAudio) throw new Error('当前平台暂不支持上传音频');
               files[name] = saveAudio(input[name]);
@@ -645,7 +708,7 @@ function createWorkspace({
         id: input.id, name: input.name, description: input.description,
         prompt: input.prompt, greeting: input.greeting, tags: input.tags,
         alternateGreetings: input.alternateGreetings, lorebook: input.lorebook, voice: input.voice,
-        chatTheme: input.chatTheme, defaultMusic: input.defaultMusic,
+        chatTheme: input.chatTheme, defaultMusic: input.defaultMusic, appearance: input.appearance,
         ...files
       });
     });
@@ -677,7 +740,7 @@ function createWorkspace({
     });
     handle('deleteNovel', id => store.deleteBook(id));
     handle('newSession', (roleId, options) => store.newSession(roleId, options));
-    handle('openSession', id => store.editSession(id, session => { session.updatedAt = Date.now(); }));
+    handle('openSession', store.openSession);
     handle('deleteSession', id => {
       if (running?.id === id) throw new Error('请先停止生成');
       memory.cancel(id);
@@ -689,7 +752,7 @@ function createWorkspace({
       clearTimeout(timers.get(id)?.timer);
       const timer = setTimeout(() => {
         try { persistDraft(id); } catch { notify({ type: 'error', id, message: '草稿保存失败' }); }
-      }, 250);
+      }, 450);
       timers.set(id, { text: input, timer });
     });
     handle('branchSession', (id, index) => store.branchSession(id, index));
@@ -698,10 +761,10 @@ function createWorkspace({
       const text = field(input, '消息', 16000);
       const profile = sessionProfile(id);
       persistDraft(id);
-      store.editSession(id, session => { session.draft = text; });
+      store.saveDraft(id, text);
       generateReply(id, { role: 'user', text }, profile);
     });
-    handle('regenerate', (id, replyIndex, replacement) => {
+    handle('regenerate', (id, replyIndex, replacement, rewrite) => {
       if (running) throw new Error('已有会话正在生成');
       const { messages } = store.getSession(id);
       const userMessage = messages[replyIndex - 1];
@@ -710,7 +773,7 @@ function createWorkspace({
         throw new Error('只能直接重新生成最后一轮回复');
       }
       const text = replacement === undefined ? userMessage.text : field(replacement, '消息', 16000);
-      generateReply(id, { role: 'user', text }, sessionProfile(id), replyIndex);
+      generateReply(id, { role: 'user', text }, sessionProfile(id), replyIndex, rewrite);
     });
     handle('selectReply', (id, replyIndex, variantIndex) => {
       if (running?.id === id) throw new Error('请在生成结束后切换回复');
@@ -720,14 +783,14 @@ function createWorkspace({
         throw new Error('回复候选不存在');
       }
       const select = session => {
+        if (session.recovery) throw new Error('请先保留或丢弃暂存回复');
         const reply = session.messages[replyIndex];
         const variant = reply.variants[variantIndex];
         if (variant.userText !== undefined) session.messages[replyIndex - 1].text = variant.userText;
-        Object.assign(reply, { text: variant.text, stats: variant.stats, summary: variant.summary, activeVariant: variantIndex });
+        Object.assign(reply, { text: variant.text, stats: variant.stats, summary: variant.summary,
+          loreIndices: variant.loreIndices, activeVariant: variantIndex });
         const checkpoint = latestMemory(session.messages);
-        session.shortSummary = checkpoint?.shortSummary ?? '';
-        session.longSummary = checkpoint?.longSummary ?? '';
-        session.summaryCoveredMessages = checkpoint?.summaryCoveredMessages ?? 0;
+        Object.assign(session, memorySnapshot(checkpoint));
         session.updatedAt = Date.now();
       };
       if (replyIndex < messages.length - 1) return store.branchSession(id, replyIndex, select);
@@ -735,6 +798,7 @@ function createWorkspace({
       store.editSession(id, select);
       return id;
     });
+    handle('recoverReply', recoverReply);
     handle('stop', () => running?.cancel());
   }
 
@@ -745,6 +809,7 @@ function createWorkspace({
   }
 
   return { register, flushDrafts, close() {
+    drawing?.cancel();
     running?.cancel();
     memory.clear();
     flushDrafts();

@@ -42,7 +42,7 @@ test('前台只请求正文，四轮后独立整理，忙时继续聊天且覆�
   assert.equal(calls[3].messages.length,7);
   assert.deepEqual(events.slice(-3).map(e=>e.type),['delta','done','memory']);
   assert.equal(calls[4].stream,false);
-  assert.deepEqual(calls[4].outputSchema.required,['shortSummary','longSummary']);
+  assert.deepEqual(calls[4].outputSchema.required,['shortSummary','longSummary','sceneSummary','relationshipSummary','pendingSummary','openingSummary']);
   assert.equal(JSON.parse(calls[4].messages[0].text).turns.length,4);
   assert.equal(chat().messages.length,8);
   api.summarizeNow(id);

@@ -13,6 +13,7 @@ const { registerBallArena } = require('../../shared/core/ball-arena.mjs');
 const { createWorkspace } = require('../../shared/core/workspace.mjs');
 const { importBundledRoles } = require('./role-pack.cjs');
 const { modelRequest, ttsRequest } = require('./model-client.cjs');
+const { imageRequest } = require('./image-client.cjs');
 const { embedPlugin, isEmbeddedPluginURL, openPluginWindow, serveEmbeddedPlugin } = require('./plugins.cjs');
 
 let window;
@@ -301,6 +302,7 @@ if (!app.requestSingleInstanceLock()) {
       .map(name => JSON.parse(fs.readFileSync(path.join(pluginDirectory, name), 'utf8')));
     workspace = createWorkspace({
       store, modelRequest, saveImage, saveAudio, saveText, saveBinary,
+      imageRequest: (config, timeout) => imageRequest(config, timeout, saveImage),
       readImageBytes, writeImageBytes, cleanupUnusedImages, cleanupUnusedAudio, ttsRequest, notify,
       plugins: {
         platform: 'pc', bundled, rolePortrait: pluginRolePortrait,

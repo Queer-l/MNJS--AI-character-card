@@ -68,6 +68,11 @@ final class ModelProtocol {
             }
             if (get(config, "temperature") instanceof Number value) body.put("temperature", value);
             if (get(config, "topP") instanceof Number value) body.put("top_p", value);
+            if (format.equals("chat")) {
+                if (get(config, "frequencyPenalty") instanceof Number value) body.put("frequency_penalty", value);
+                if (get(config, "presencePenalty") instanceof Number value) body.put("presence_penalty", value);
+                if (get(config, "repetitionPenalty") instanceof Number value) body.put("repetition_penalty", value);
+            }
             if (get(config, "maxTokens") instanceof Number limit) {
                 body.put(format.equals("responses") ? "max_output_tokens" : "max_tokens", limit.intValue());
             }
@@ -226,6 +231,7 @@ final class ModelProtocol {
                     readUsage(chunk, onUsage);
                     String type = text(chunk, "type");
                     String delta = "";
+                    boolean limited = false;
                     if (format.equals("responses")) {
                         if (type.equals("response.output_text.delta")) delta = text(chunk, "delta");
                         if (type.equals("response.completed")) {
@@ -240,7 +246,7 @@ final class ModelProtocol {
                     } else {
                         for (Object choice : list(get(chunk, "choices"))) {
                             if ("0".equals(Objects.toString(get(choice, "index"), "0"))) {
-                                if ("length".equals(text(choice, "finish_reason"))) throw truncated();
+                                limited = "length".equals(text(choice, "finish_reason"));
                                 delta = text(get(choice, "delta"), "content");
                                 complete |= get(choice, "finish_reason") != null;
                                 break;
@@ -252,6 +258,7 @@ final class ModelProtocol {
                         if (onDelta != null) onDelta.accept(delta);
                         if (result.length() > 4_000_000) throw new ProviderException("供应商响应过大");
                     }
+                    if (limited) throw truncated();
                     if (complete && !format.equals("chat")) return result.toString();
                 }
                 if (line == null) {

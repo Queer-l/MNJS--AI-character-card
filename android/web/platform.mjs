@@ -16,7 +16,9 @@ function initializePlatform() {
 
   const store = createStoreWithStorage({
     read: () => access('read'),
-    write: content => access('write', content)
+    write: content => access('write', content),
+    readDrafts: () => access('readDrafts'),
+    writeDrafts: content => access('writeDrafts', content)
   }, {
     isEncryptionAvailable: () => true,
     encrypt: key => access('encrypt', key),
@@ -40,8 +42,14 @@ function initializePlatform() {
     const pending = requests.get(id);
     if (!pending) return;
     requests.delete(id);
-    if (response.error) pending.reject(new Error(response.error));
-    else {
+    if (response.error) {
+      if (pending.onDelta && response.tail) {
+        const raw = pending.raw + response.tail;
+        const text = pending.plain ? plainReplyText(raw) : extractStreamingReply(raw);
+        if (text) pending.onDelta(text, true);
+      }
+      pending.reject(new Error(response.error));
+    } else {
       if (Number.isSafeInteger(response.outputTokens) && response.outputTokens >= 0) pending.usage.outputTokens = response.outputTokens;
       pending.resolve(response.value);
     }
@@ -107,6 +115,16 @@ function initializePlatform() {
   let listener;
   const workspace = createWorkspace({
     store, modelRequest, saveImage,
+    imageRequest: (config, timeout) => {
+      const request = modelRequest({ ...config, drawing: true }, timeout);
+      return { cancel: request.cancel, result: request.result.then(raw => {
+        const response = JSON.parse(raw);
+        if (response.error) throw new Error(response.error);
+        return response.value;
+      }) };
+    },
+    saveArtFile: (filename, bytes) => saveFile(() => native.saveArtwork(filename, toBase64(bytes))),
+    writeImageBytes: (key, bytes) => saveImage({ name: key, bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) }),
     saveText: (filename, text) => saveFile(() => native.saveNovelText(filename, text)),
     saveRolePng: (filename, bytes) => saveFile(() => native.saveRolePng(filename, toBase64(bytes))),
     readImageBytes: key => fromBase64(access('readImage', key)),

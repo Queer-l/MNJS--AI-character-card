@@ -78,7 +78,7 @@ export async function requestStructuredOutput({
     return decode(raw);
   } catch (error) {
     if (!repair || error.constructor !== Error) throw error;
-    onRepair?.();
+    onRepair?.(raw);
     const messages = payload.messages.slice();
     const last = messages.pop();
     messages.push({ role: 'user', text: JSON.stringify({
@@ -93,6 +93,7 @@ export async function requestStructuredOutput({
       if (!cancelled()) return decode(corrected);
     } catch (cause) {
       if (cancelled()) return;
+      if (strategy.isLimitError?.(cause)) throw cause;
       const failure = new OutputError(cause.message, raw);
       if (strategy.recover) return strategy.recover(failure);
       throw failure;

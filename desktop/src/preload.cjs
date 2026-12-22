@@ -5,13 +5,14 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const actions = [
+  'saveArtProfile', 'useArtProfile', 'removeArtProfile', 'drawImage', 'cancelImage', 'artAction', 'improveArtPrompt',
   'load', 'endpoint', 'saveProfile', 'activateProfile', 'deleteProfile', 'testProfile',
   'exportNovel', 'openNovel', 'syncNovel', 'saveNovelProgress', 'renameNovelChapter', 'downloadNovel', 'editNovel', 'deleteNovel', 'polishNovelChapter',
   'saveGeneral', 'saveAppTheme', 'saveWelcomeState', 'saveReaderSettings', 'savePersona', 'deletePersona', 'activatePersona',
   'savePromptPreset', 'activatePromptPreset', 'deletePromptPreset', 'setSessionPrompt',
   'exportBackup', 'importBackup', 'cleanupImages', 'exportRolePng', 'importRoleCard', 'ttsSpeak',
   'saveContext', 'summarizeNow', 'drawRole', 'completeRole', 'repairRole', 'saveRole', 'deleteRole',
-  'newSession', 'openSession', 'deleteSession', 'branchSession', 'draft', 'send', 'regenerate', 'selectReply', 'stop',
+  'newSession', 'openSession', 'deleteSession', 'branchSession', 'draft', 'recoverReply', 'send', 'regenerate', 'selectReply', 'stop',
   'setListingFlag', 'saveSessionDetails', 'setSessionProfile',
   'loadWerewolf', 'startWerewolf', 'playWerewolf',
   'loadUndercover', 'startUndercover', 'playUndercover',

@@ -79,6 +79,11 @@ function buildRequest(config, compatibilityLevel = 0) {
   if (!test) {
     if (typeof config?.temperature === 'number' && Number.isFinite(config.temperature)) body.temperature = config.temperature;
     if (typeof config?.topP === 'number' && Number.isFinite(config.topP)) body.top_p = config.topP;
+    if (format === 'chat') {
+      for (const [key, param] of [['frequencyPenalty','frequency_penalty'], ['presencePenalty','presence_penalty'], ['repetitionPenalty','repetition_penalty']]) {
+        if (Number.isFinite(config[key])) body[param] = config[key];
+      }
+    }
     if (Number.isInteger(config?.maxTokens)) {
       if (format === 'chat') body.max_tokens = config.maxTokens;
       else if (format === 'responses') body.max_output_tokens = config.maxTokens;
@@ -249,7 +254,7 @@ async function readEventStream(response, format, onDelta, plain, usage) {
     rejectError(chunk);
     readUsage(chunk, usage);
     const type = text(chunk, 'type');
-    let delta = '';
+    let delta = '', truncated = false;
     if (format === 'responses') {
       if (type === 'response.output_text.delta') delta = text(chunk, 'delta');
       if (type === 'response.completed') {
@@ -265,7 +270,7 @@ async function readEventStream(response, format, onDelta, plain, usage) {
       for (const choice of list(get(chunk, 'choices'))) {
         const index = get(choice, 'index');
         if (String(index ?? 0) === '0') {
-          if (text(choice, 'finish_reason') === 'length') throw truncatedError();
+          truncated = text(choice, 'finish_reason') === 'length';
           delta = text(get(choice, 'delta'), 'content');
           complete = complete || get(choice, 'finish_reason') != null;
           break;
@@ -284,6 +289,7 @@ async function readEventStream(response, format, onDelta, plain, usage) {
         }
       }
     }
+    if (truncated) throw truncatedError();
     return complete && format !== 'chat';
   };
 
@@ -319,6 +325,13 @@ async function readEventStream(response, format, onDelta, plain, usage) {
     if (processEvent()) return result;
     if (!complete) throw new ProviderError('供应商流式连接提前关闭');
     return result;
+  } catch (error) {
+    // Preserve the already received tail even if the preview throttle has not fired.
+    if (onDelta && result.length <= MAX_RESPONSE_CHARS) {
+      const tail = plain ? plainReplyText(result) : extractStreamingReply(result);
+      if (tail && tail !== lastReply) onDelta(tail, true);
+    }
+    throw error;
   } finally {
     try { await reader.cancel(); } catch {}
     reader.releaseLock();

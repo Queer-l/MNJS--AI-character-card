@@ -4,6 +4,7 @@
  * 会话记录、书架小说，以及工作区备份导入导出与资源引用追踪。
  */
 import { readRouletteBackup, readRouletteLibrary } from './roulette-data.mjs';
+import { narrativeFields, numericFields } from './narrative.mjs';
 
 const formats = Object.freeze({ chat: '/chat/completions', responses: '/responses', anthropic: '/messages' });
 const supportedProfile = profile => Object.hasOwn(formats, profile.format);
@@ -61,7 +62,7 @@ const builtinGuideTemplate = Object.freeze({
         '在「应用广场」可以创建、导入和导出角色卡，也可以邀请角色参加「狼人杀」，玩法见第六章。在「角色卡」页面可按名称、标签或正文搜索，也可以编辑、收藏和置顶角色。',
         '',
         '1. 新建与编辑角色卡',
-        '在「应用广场」点「创建角色卡」，填写名称、简介、核心设定和开场白。还可补充备用开场白、标签和世界书。角色图片从本地上传，聊天背景可选预设或上传图片。',
+        '在「应用广场」点「创建角色卡」，填写必填的角色名称和角色设定后即可保存。可通过顶部步骤切换到对话、图片、气泡和声音，选填开场白、世界书等内容。角色图片和聊天背景都可以上传或分别用 AI 绘图生成，聊天背景还可选用预设。',
         '',
         '2. AI 抽卡与 AI 补全',
         '启用模型后，新建时可点「AI 随机抽卡」，自动填写名称、简介、设定和开场白。已有部分内容时，点「AI 补全」填充空白项。程序会自动尝试修复模型回复的 JSON 格式，也可以按提示请求修复。确认内容后可手动修改并保存。',
@@ -71,7 +72,8 @@ const builtinGuideTemplate = Object.freeze({
         '',
         '4. 为对话选择 AI 配置',
         '在「设置 → 模型配置」中保存配置。进入对话，点击输入框下方的「＋ → AI 配置」，可为这段对话单独选择模型。发送、重新生成和记忆整理都会使用它。同一角色的其他对话不受影响。',
-        '新对话默认跟随全局，分出的对话会继承原选择。未启用全局配置时仍可使用单独指定的模型。删除指定配置后，相关对话改为跟随全局。抽卡、补全和小说润色使用全局配置。'
+        '新对话默认跟随全局，分出的对话会继承原选择。未启用全局配置时仍可使用单独指定的模型。删除指定配置后，相关对话改为跟随全局。抽卡、补全和小说润色使用全局配置。',
+        '展开「叙事风格与长度」「智能防重复」「开场白与世界书」「采样参数」可调整模型默认值，或在对话的 AI 配置中覆盖单项。防重复在本地分析近期回复，通过提示词建议模型变换表达。'
       ].join('\n')
     },
     {
@@ -80,13 +82,14 @@ const builtinGuideTemplate = Object.freeze({
         '打开角色卡后可发起新对话，也可在角色详情或「最近」中找回已有对话。「最近」支持按角色、标签或对话正文搜索。',
         '',
         '1. 混合记忆机制',
-        '对话会结合长期总结、短期总结和最近几轮原文。点击输入框下方的「＋ → 记忆管理」可查看总结覆盖了前多少条消息，并编辑前置提示词、短期总结或长期总结。在「设置 → 外观与通用 → 编辑通用设置」可以调整保留的原文轮数和采样参数。',
+        '在「＋ → 记忆管理」可查看总结进度，编辑长短期总结、场景、关系、待办与伏笔、开场事实和前置提示词。模型整理出开场事实后，对话默认引用这份摘要。要保留原文，请在 AI 配置的「开场白与世界书」中选择「始终保留原文」。',
         '',
         '2. 用户人设与世界书（Lorebook）',
         '在「设置 → 用户人设」中可维护多个身份并切换当前生效的人设；角色卡中配置的世界书条目会在对话命中关键词时自动注入上下文，无需占用常驻提示词长度。',
         '',
         '3. 常用操作技巧',
         '• 长按消息或在电脑上右键点击，可打开「消息操作」。对最近一轮可选择「重新生成」，也可对用户消息选择「编辑并重试」。',
+        '• 「定向重新生成」可换表达、换剧情、缩写、扩写、强化角色或填写本次要求。改写会把上一版正文交给当前对话的模型。',
         '• 同一轮有多个回复时，可通过回复下方的版本按钮查看候选并选用其中一个。',
         '• 选择「分出新对话」可从消息所在位置开启另一条剧情。对较早的回复重新生成时，也会另开一条对话。'
       ].join('\n')
@@ -103,7 +106,7 @@ const builtinGuideTemplate = Object.freeze({
         '可在角色卡中选用「雾港星夜」「暖光钢琴」「雨夜书房」，或上传本地音频。在对话页可以播放、暂停并调节音量。',
         '',
         '3. 语音朗读（TTS）',
-        '在「设置 → 外观与通用 → 编辑通用设置」的「语音朗读（TTS）」里，可使用系统语音或配置支持 OpenAI /audio/speech 的接口。点击回复下方的朗读按钮即可收听。'
+        '在「设置 → 模型配置 → 语音模型（TTS）」中，可使用系统语音或配置支持 OpenAI /audio/speech 的接口。点击回复下方的朗读按钮即可收听。'
       ].join('\n')
     },
     {
@@ -178,17 +181,26 @@ export function latestMemory(messages) {
   }
 }
 
+export const memoryFields = {
+  shortSummary:'短期总结', longSummary:'长期总结', sceneSummary:'当前场景',
+  relationshipSummary:'人物关系', pendingSummary:'待办与伏笔', openingSummary:'开场事实'
+};
+
+export function memorySnapshot(source) {
+  return {
+    ...Object.fromEntries(Object.keys(memoryFields).map(k => [k, source?.[k] ?? ''])),
+    summaryCoveredMessages: source?.summaryCoveredMessages ?? 0
+  };
+}
+
 export function saveMemoryCheckpoint(session, index = session.messages.length - 1) {
   const last = session.messages[index];
   if (last?.role !== 'assistant') return;
-  last.summary = {
-    shortSummary: session.shortSummary ?? '', longSummary: session.longSummary ?? '',
-    summaryCoveredMessages: session.summaryCoveredMessages ?? 0
-  };
+  last.summary = memorySnapshot(session);
   if (last.variants?.[last.activeVariant]) last.variants[last.activeVariant].summary = last.summary;
 }
 
-const contextFields = { shortSummary: '短期总结', longSummary: '长期总结', prePrompt: '前置提示词' };
+const contextFields = { ...memoryFields, prePrompt: '前置提示词' };
 
 function readTags(input) {
   return [...new Set(field(input, '标签', 400, false).split(/[,，、\n]/).map(tag => tag.trim()).filter(Boolean))];
@@ -231,6 +243,7 @@ function endpoint(format, address, full) {
 }
 
 const chatOptionValues = {
+  ...Object.fromEntries(Object.entries(narrativeFields).map(([key,[,choices]]) => [key, Object.keys(choices)])),
   reasoningEffort: ['auto', 'none', 'low', 'medium', 'high'],
   replyFormat: ['json', 'text'],
   showStats: ['off', 'on']
@@ -244,6 +257,18 @@ export function readChatOptions(input = {}) {
     if (value == null || value === '') continue;
     if (!allowed.includes(value)) throw new Error('无效的对话生成设置');
     options[key] = value;
+  }
+  for (const [key,[label,min,max]] of Object.entries(numericFields)) {
+    const value = input?.[key];
+    if (value == null || value === '') continue;
+    if (!['number','string'].includes(typeof value) || !String(value).trim()) throw new Error(label+'格式有误');
+    options[key] = ['maxTokens','loreCooldown','loreBudget'].includes(key)
+      ? intInRange(value,label,min,max,false) : floatInRange(value,label,min,max);
+  }
+  if (options.lengthMode === 'manual') {
+    options.minReply = replyLimit(input.minReply,'最小回复字数');
+    options.maxReply = replyLimit(input.maxReply,'最大回复字数');
+    if (options.minReply != null && options.maxReply != null && options.minReply > options.maxReply) throw new Error('最小回复字数不能大于最大回复字数');
   }
   return options;
 }
@@ -274,6 +299,8 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   const saved = storage.read();
   let data = saved === null ? { profiles: [], activeId: null, sessions: [] } : JSON.parse(saved);
   data.roles ??= [];
+  data.artProfiles ??= [];
+  data.gallery ??= [];
   normalizeProfiles(data);
   // 保留已停用格式的本地记录和对话绑定，避免把历史消息自动转给其他模型。
   if (data.activeId && !data.profiles.some(p => p.id === data.activeId && supportedProfile(p))) data.activeId = null;
@@ -294,11 +321,58 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   normalizePrompts(data.general, data.sessions);
   ensureBuiltinGuide(data.books);
 
+  // 草稿和最近打开时间走独立日志。先提交工作区新版本，再清理旧日志，
+  // 即使两次原子写入之间退出，也不会恢复已发送或已删除的草稿。
+  const drafts = new Map();
+  let journal;
+  try { journal = JSON.parse(storage.readDrafts?.() || 'null'); }
+  catch { /* 日志损坏时仍可打开上次完整提交的工作区 */ }
+  if (journal?.epoch === data.draftEpoch && journal?.entries) {
+    for (const session of data.sessions) {
+      const saved = journal.entries[session.id];
+      if (!saved) continue;
+      const patch = {};
+      if (typeof saved.draft === 'string' && saved.draft.length <= 16000) patch.draft = saved.draft;
+      if (Number.isSafeInteger(saved.updatedAt)) patch.updatedAt = saved.updatedAt;
+      Object.assign(session, patch);
+      drafts.set(session.id, patch);
+    }
+  }
+
+  function saveActivity(id, patch) {
+    const session = getSession(id);
+    if (!storage.writeDrafts) return editSession(id, s => { Object.assign(s, patch); });
+    const entry = { ...drafts.get(id), ...patch };
+    const entries = { ...Object.fromEntries(drafts), [id]: entry };
+    storage.writeDrafts(JSON.stringify({ epoch: data.draftEpoch, entries }));
+    drafts.set(id, entry);
+    Object.assign(session, patch);
+  }
+
+  function openSession(id) {
+    const updatedAt = Date.now();
+    saveActivity(id, { updatedAt });
+    return updatedAt;
+  }
+
+  function saveDraft(id, text) {
+    if (getSession(id).draft !== text) saveActivity(id, { draft: text });
+  }
+
+  function commit(next) {
+    if (drafts.size) next.draftEpoch = randomUUID();
+    storage.write(JSON.stringify(next));
+    data = next;
+    if (drafts.size) {
+      drafts.clear();
+      try { storage.writeDrafts('{}'); } catch { /* 过期日志已失效 */ }
+    }
+  }
+
   function update(change) {
     const next = structuredClone(data);
     const result = change(next);
-    storage.write(JSON.stringify(next));
-    data = next;
+    commit(next);
     return result;
   }
 
@@ -314,10 +388,44 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     const { roulette, werewolf, undercover, plugins, removedBundledPlugins, ...workspace } = data;
     return {
       ...workspace,
+      artProfiles: data.artProfiles.map(({ secret, ...profile }) => profile),
       general: { ...generalPublic, hasTtsKey: Boolean(ttsSecret) },
       books: data.books.map(({ chapters, ...book }) => ({ ...book, chapterCount: chapters.length })),
       profiles: data.profiles.filter(supportedProfile).map(({ secret, ...profile }) => ({ ...profile, hasApiKey: Boolean(secret) }))
     };
+  }
+
+  function setArtProfile(input) {
+    const previous = input.id && data.artProfiles.find(p => p.id === input.id);
+    if (input.id && !previous) throw new Error('绘图配置不存在');
+    const address = endpoint('chat', input.address, true).replace(/\/+$/, '').replace(/\/images\/(generations|edits)$/, '');
+    const key = field(input.key ?? '', '绘图 API Key', 4096, false);
+    if (/[\u0000-\u001f\u007f]/.test(key)) throw new Error('密钥格式错误');
+    if (!key && (!previous?.secret || previous.address !== address)) throw new Error('请为该地址填写绘图 API Key');
+    if (key && !encryption.isEncryptionAvailable()) throw new Error('系统密钥存储不可用');
+    const profile = {
+      id: previous?.id || randomUUID(), name: field(input.name, '配置名称', 60), address,
+      model: field(input.model, '绘图模型', 160),
+      secret: key ? encryption.encrypt(key) : previous.secret,
+      size: ['1024x1024','1024x1536','1536x1024'].includes(input.size) ? input.size : 'auto',
+      quality: ['low','medium','high'].includes(input.quality) ? input.quality : 'auto',
+      style: field(input.style ?? '', '默认画风', 300, false),
+      timeout: intInRange(input.timeout ?? 180, '超时秒数', 30, 600, false)
+    };
+    update(next => {
+      if (previous) next.artProfiles[next.artProfiles.findIndex(p => p.id === profile.id)] = profile;
+      else next.artProfiles.push(profile);
+      next.activeArtId ??= profile.id;
+    });
+    return profile.id;
+  }
+
+  function artProfile(id = data.activeArtId) {
+    const profile = data.artProfiles.find(p => p.id === id);
+    if (!profile) throw new Error('请先在设置 → 模型配置中添加绘图模型');
+    const { secret, ...config } = profile;
+    try { return { ...config, key: encryption.decrypt(secret) }; }
+    catch { throw new Error('无法读取绘图密钥，请重新填写'); }
   }
 
   function saveProfile(input) {
@@ -445,15 +553,16 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     });
   }
 
-  function saveGeneral(input) {
+  function saveGeneral(changes) {
+    const input = { ...data.general, ...changes };
     const ttsMode = input.ttsMode === 'api' ? 'api' : 'system';
     const ttsUrl = field(input.ttsUrl ?? '', 'TTS 接口地址', 2048, false);
     if (ttsUrl && !/^https?:\/\/[^/?#]+/i.test(ttsUrl)) throw new Error('TTS 接口地址须为有效的 HTTP 或 HTTPS 地址');
     const ttsModel = field(input.ttsModel ?? 'tts-1', 'TTS 模型', 120, false) || 'tts-1';
     const ttsVoice = field(input.ttsVoice ?? 'alloy', '默认音色', 100, false) || 'alloy';
-    const ttsKey = field(input.ttsKey ?? '', 'TTS API Key', 4096, false);
+    const ttsKey = field(changes.ttsKey ?? '', 'TTS API Key', 4096, false);
     let ttsSecret = data.general.ttsSecret || '';
-    if (input.clearTtsKey) {
+    if (changes.clearTtsKey) {
       ttsSecret = '';
     } else if (ttsKey) {
       if (!encryption.isEncryptionAvailable()) throw new Error('系统密钥存储不可用，无法保存 TTS API Key');
@@ -465,6 +574,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       promptPresets: data.general.promptPresets,
       minReply: replyLimit(input.minReply, '最小回复字数'),
       maxReply: replyLimit(input.maxReply, '最大回复字数'),
+      replyLimitMode: (input.replyLimitMode ?? data.general.replyLimitMode) === 'soft' ? 'soft' : 'strict',
       assistantBubble: input.assistantBubble ?? data.general.assistantBubble,
       userBubble: input.userBubble ?? data.general.userBubble,
       fontSize: input.fontSize ?? data.general.fontSize,
@@ -535,7 +645,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
         } catch {}
       }
     }
-    if (!url) throw new Error('请先在「通用设置」中填写 TTS 接口地址');
+    if (!url) throw new Error('请先在「设置 → 模型配置 → 语音模型（TTS）」中填写 TTS 接口地址');
     return { url, key, model: g.ttsModel || 'tts-1', voice: g.ttsVoice || 'alloy' };
   }
 
@@ -607,6 +717,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       alternateGreetings,
       lorebook,
       voice: input.voice === undefined ? previous?.voice ?? '' : field(input.voice ?? '', '朗读音色', 100, false),
+      appearance: field(input.appearance ?? previous?.appearance ?? '', '绘画外貌', 1500, false),
       chatTheme,
       defaultMusic,
       music: input.music === undefined ? previous?.music ?? null : input.music,
@@ -686,6 +797,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     for (const role of data.roles) { add(role.cover); add(role.background); }
     for (const session of data.sessions) { add(session.character?.cover); add(session.character?.background); }
     for (const book of data.books) { add(book.cover); add(book.originalCover); }
+    for (const item of data.gallery) add(item.image);
     return keys;
   }
 
@@ -699,6 +811,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       personas: structuredClone(data.personas),
       activePersonaId: data.activePersonaId,
       roles: structuredClone(data.roles),
+      gallery: structuredClone(data.gallery),
       sessions: structuredClone(data.sessions),
       books: structuredClone(data.books),
       roulette: structuredClone(data.roulette)
@@ -719,6 +832,11 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
         delete next.undercover;
       }
       if (Array.isArray(backup.roles)) next.roles = mergeById(next.roles, backup.roles);
+      if (Array.isArray(backup.gallery) || mode === 'replace') {
+        const images = Array.isArray(backup.gallery) ? backup.gallery : [];
+        next.gallery = mergeById(next.gallery, images.filter(g => typeof g?.id === 'string' &&
+          /^[a-f0-9]{64}\.(png|jpg)$/.test(g.image?.key) && typeof g.prompt === 'string'));
+      }
       if (Array.isArray(backup.sessions)) next.sessions = mergeById(next.sessions, backup.sessions);
       normalizeProfiles(next);
       if (Array.isArray(backup.books)) next.books = mergeById(next.books, backup.books);
@@ -768,9 +886,9 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     const session = {
       id: randomUUID(), messages, draft: selected?.role === 'user' ? selected.text : '', updatedAt: Date.now(),
       character: source.character, persona: source.persona, prePrompt: source.prePrompt, profileId: source.profileId,
+      illustrations: source.illustrations?.filter(link => link.index < end || link.index === -1),
       promptPresetId: source.promptPresetId, chatOptions: source.chatOptions,
-      shortSummary: context?.shortSummary, longSummary: context?.longSummary,
-      summaryCoveredMessages: context?.summaryCoveredMessages ?? 0
+      ...memorySnapshot(context)
     };
     const branch = structuredClone(session);
     change?.(branch);
@@ -779,11 +897,12 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   }
 
   function editSession(id, change) {
-    update(next => {
-      const session = next.sessions.find(item => item.id === id);
-      if (!session) throw new Error('会话不存在');
-      change(session);
-    });
+    const index = data.sessions.findIndex(item => item.id === id);
+    if (index < 0) throw new Error('会话不存在');
+    const sessions = data.sessions.slice();
+    sessions[index] = structuredClone(sessions[index]);
+    change(sessions[index]);
+    commit({ ...data, sessions });
   }
 
   function getBook(id) {
@@ -810,7 +929,8 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   }
 
   return {
-    snapshot, update, getProfile, saveProfile, requestProfile, saveGeneral, saveAppTheme, saveWelcomeState, saveReaderSettings, requestTtsConfig,
+    snapshot, update, saveDraft, openSession, getProfile, saveProfile, requestProfile, saveGeneral, saveAppTheme, saveWelcomeState, saveReaderSettings, requestTtsConfig,
+    artProfile, setArtProfile, getArt: id => data.gallery.find(item => item.id === id),
     getRoulette: () => data.roulette, getWerewolf: () => data.werewolf,
     getPlugins: platform => data.plugins[platform],
     getRemovedBundledPlugins: platform => data.removedBundledPlugins[platform],
@@ -855,7 +975,8 @@ function readLorebook(input, randomUUID) {
     const keys = [...new Set(rawKeys.split(/[,，、\n]/).map(k => k.trim()).filter(Boolean))].slice(0, 20);
     const content = field(String(item.content ?? ''), '世界书内容', 4000, false);
     if (!keys.length || !content) continue;
-    entries.push({ id: item.id || randomUUID(), keys, content, enabled: item.enabled !== false });
+    const priority = intInRange(item.priority ?? 0, '词条优先级', 0, 100, false);
+    entries.push({ id: item.id || randomUUID(), keys, content, enabled: item.enabled !== false, priority });
   }
   return entries;
 }

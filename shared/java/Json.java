@@ -5,14 +5,18 @@ import java.util.regex.Pattern;
 
 final class Json {
     private static final Pattern TOKEN = Pattern.compile(
-        "\\s*(\"(?:[^\"\\\\\\x00-\\x1F]++|\\\\(?:[\"\\\\/bfnrt]|u[0-9a-fA-F]{4}))*+\"|"
+        "\\s*(\"|"
         + "-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|true|false|null|[\\[\\]{},:])");
     private final String source;
+    private final java.util.regex.Matcher matcher;
+    private final boolean allowDuplicateKeys;
     private int offset;
     private String token;
 
-    private Json(String source) {
+    private Json(String source, boolean allowDuplicateKeys) {
         this.source = source;
+        this.matcher = TOKEN.matcher(source);
+        this.allowDuplicateKeys = allowDuplicateKeys;
         advance();
     }
 
@@ -21,15 +25,36 @@ final class Json {
             token = "";
             return;
         }
-        var matcher = TOKEN.matcher(source).region(offset, source.length());
+        matcher.region(offset, source.length());
         if (matcher.lookingAt()) {
             token = matcher.group(1);
             offset = matcher.end();
+            if (token.equals("\"")) token = readString();
         } else if (blank(source.substring(offset))) {
             token = "";
         } else {
             throw new IllegalArgumentException();
         }
+    }
+
+    // A single Base64 string can span several MB. Keep it out of the regex engine.
+    private String readString() {
+        int start = offset - 1;
+        while (offset < source.length()) {
+            char c = source.charAt(offset++);
+            if (c == '"') return source.substring(start, offset);
+            if (c < 32) throw new IllegalArgumentException();
+            if (c != '\\') continue;
+            if (offset == source.length()) throw new IllegalArgumentException();
+            char escape = source.charAt(offset++);
+            if (escape == 'u') {
+                for (int i = 0; i < 4; i++) {
+                    if (offset == source.length() || "0123456789abcdefABCDEF".indexOf(source.charAt(offset++)) < 0)
+                        throw new IllegalArgumentException();
+                }
+            } else if ("\"\\/bfnrt".indexOf(escape) < 0) throw new IllegalArgumentException();
+        }
+        throw new IllegalArgumentException();
     }
 
     static boolean blank(String value) {
@@ -47,7 +72,16 @@ final class Json {
     }
 
     static Object parse(String source) {
-        var parser = new Json(source);
+        return parse(source, false);
+    }
+
+    // Match desktop JSON.parse for provider responses only. Keep local data strict.
+    static Object parseProviderResponse(String source) {
+        return parse(source, true);
+    }
+
+    private static Object parse(String source, boolean allowDuplicateKeys) {
+        var parser = new Json(source, allowDuplicateKeys);
         Object value = parser.value(0);
         if (!parser.token.isEmpty()) throw new IllegalArgumentException();
         return value;
@@ -63,7 +97,7 @@ final class Json {
                 String key = unquote(token);
                 advance();
                 require(":");
-                if (map.containsKey(key)) throw new IllegalArgumentException();
+                if (!allowDuplicateKeys && map.containsKey(key)) throw new IllegalArgumentException();
                 map.put(key, value(depth + 1));
             } while (take(","));
             require("}");
@@ -89,6 +123,7 @@ final class Json {
     }
 
     private static String unquote(String string) {
+        if (string.indexOf('\\') < 0) return string.substring(1, string.length() - 1);
         var result = new StringBuilder();
         for (int index = 1; index < string.length() - 1; index++) {
             char character = string.charAt(index);

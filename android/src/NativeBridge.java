@@ -33,7 +33,7 @@ final class NativeBridge {
     private static final String KEY_ALIAS = "dzmm-model-api-keys";
     private static final int MAX_IMAGE_BYTES = 8 * 1024 * 1024;
     private static final int MAX_IMAGE_EDGE = 2048;
-    private final AtomicFile workspace;
+    private final AtomicFile workspace, drafts;
     private final File images;
     private final MainActivity context;
     private final WebView web;
@@ -48,6 +48,7 @@ final class NativeBridge {
         this.web = web;
         this.images = images;
         workspace = new AtomicFile(new File(context.getFilesDir(), "workspace.json"));
+        drafts = new AtomicFile(new File(context.getFilesDir(), "workspace.json.drafts"));
     }
 
     @JavascriptInterface public void openPlugin(String title, String document) {
@@ -83,6 +84,10 @@ final class NativeBridge {
         saveFile(filename, "image/png", Base64.decode(encoded, Base64.NO_WRAP));
     }
 
+    @JavascriptInterface public void saveArtwork(String filename, String encoded) {
+        saveFile(filename, filename.endsWith(".jpg") ? "image/jpeg" : "image/png", Base64.decode(encoded, Base64.NO_WRAP));
+    }
+
     private void saveFile(String filename, String mime, byte[] bytes) {
         context.runOnUiThread(() -> {
             if (!closed) context.saveFile(filename, mime, bytes);
@@ -92,9 +97,10 @@ final class NativeBridge {
     @JavascriptInterface public String access(String action, String raw) {
         try {
             return switch (action) {
-                case "read" -> readWorkspace();
-                case "write" -> {
-                    write(workspace, ((String) Json.parse(raw)).getBytes(StandardCharsets.UTF_8));
+                case "read" -> readWorkspace(workspace);
+                case "readDrafts" -> readWorkspace(drafts);
+                case "write", "writeDrafts" -> {
+                    write(action.equals("write") ? workspace : drafts, ((String) Json.parse(raw)).getBytes(StandardCharsets.UTF_8));
                     yield "{}";
                 }
                 case "encrypt" -> value(encrypt((String) Json.parse(raw)));
@@ -173,7 +179,7 @@ final class NativeBridge {
         return Json.stringify(Map.of("error", message));
     }
 
-    private String readWorkspace() throws IOException {
+    private String readWorkspace(AtomicFile workspace) throws IOException {
         try {
             return value(new String(workspace.readFully(), StandardCharsets.UTF_8));
         } catch (FileNotFoundException error) {
@@ -269,6 +275,23 @@ final class NativeBridge {
         void run(String raw, int timeout) {
             try {
                 Object config = Json.parse(raw);
+                if (config instanceof Map<?, ?> art && Boolean.TRUE.equals(art.get("drawing"))) {
+                    String stage = "准备绘图请求";
+                    try {
+                        HttpURLConnection http = (HttpURLConnection) URI.create((String) art.get("url")).toURL().openConnection();
+                        connection = http;
+                        if (requests.get(id) != this) return;
+                        stage = "发送绘图请求或接收响应";
+                        String encoded = ImageClient.generate(http, art, timeout);
+                        stage = "解码或保存绘图结果";
+                        if (requests.get(id) == this) finish(null, saveRoleImage("AI 绘图", encoded));
+                    } catch (ImageClient.Failure error) {
+                        finish(error.getMessage(), null);
+                    } catch (Exception error) {
+                        finish(stage + "失败 (" + error.getClass().getSimpleName() + ")，请先查看供应商记录", null);
+                    } finally { if (connection != null) connection.disconnect(); }
+                    return;
+                }
                 int level = 0;
                 while (requests.get(id) == this) {
                 var model = ModelProtocol.request(config, level);
@@ -323,8 +346,9 @@ final class NativeBridge {
         private long lastPreview;
         private long outputTokens = -1;
 
-        // The final response always contains the complete text, including any buffered tail.
-        void delta(String part) {
+        // Serialize preview delivery and the final buffered tail on error/cancel.
+        synchronized void delta(String part) {
+            if (requests.get(id) != this) return;
             pending.append(part);
             long now = android.os.SystemClock.elapsedRealtime();
             if (now - lastPreview < 45) return;
@@ -341,7 +365,11 @@ final class NativeBridge {
             if (deadline != null) deadline.cancel(false);
             if (connection != null) connection.disconnect();
             if (closed) return;
-            String response = Json.stringify(error == null ? Map.of("value", value, "outputTokens", outputTokens) : Map.of("error", error));
+            String response;
+            synchronized (this) {
+                response = Json.stringify(error == null ? Map.of("value", value, "outputTokens", outputTokens)
+                    : Map.of("error", error, "tail", pending.toString()));
+            }
             web.post(() -> {
                 if (!closed) web.evaluateJavascript("window.dzmmModelResult(" + Json.stringify(id) + "," + response + ")", null);
             });

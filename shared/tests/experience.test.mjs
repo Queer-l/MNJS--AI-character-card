@@ -1,0 +1,165 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { createStoreWithStorage } from '../core/store.mjs';
+import { createWorkspace } from '../core/workspace.mjs';
+import { modelRequest } from '../../desktop/src/model-client.cjs';
+
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+function fixture(format = 'text', send) {
+  let main = null, journal = null, writes = 0;
+  const open = () => createStoreWithStorage({
+    read: () => main, write: text => { main = text; writes++; },
+    readDrafts: () => journal, writeDrafts: text => { journal = text; }
+  }, { isEncryptionAvailable: () => true, encrypt: s => s, decrypt: s => s }, randomUUID);
+  const store = open(), calls = [], events = [], results = [];
+  function attach(store) {
+    const api = {};
+    const workspace = createWorkspace({ store, notify: event => events.push(event),
+      modelRequest: send ?? ((config, _timeout, delta) => {
+        calls.push(config);
+        const next = results.shift();
+        return typeof next === 'function' ? next(delta) : { result: Promise.resolve(next) };
+      })
+    });
+    workspace.register((action, fn) => { api[action] = fn; });
+    return { ...api, flush: workspace.flushDrafts };
+  }
+  const api = attach(store);
+  api.saveProfile({ name: '测试', format: 'chat', address: 'https://example.invalid', model: 'm', key: 'x',
+    chatOptions: { replyFormat: format } });
+  api.activateProfile(api.load().profiles[0].id);
+  api.saveGeneral({ summaryRounds: 0 });
+  const id = api.newSession();
+  return { api, store, id, calls, events, results, open, attach,
+    writes: () => writes, log: () => journal, restoreLog: value => { journal = value; } };
+}
+
+test('语音模型和通用设置独立保存，切换朗读方式后保留原接口与密钥', () => {
+  const { api, open } = fixture();
+  const limits = { minReply: 20, maxReply: 300, temperature: 0.8, topP: 0.9, maxTokens: 1024 };
+  const voice = { ttsUrl: 'https://example.invalid/audio/speech', ttsModel: 'tts-1-hd', ttsVoice: 'nova' };
+  api.saveGeneral({ ...limits, ...voice, ttsMode: 'api', ttsKey: 'test-key' });
+  api.saveGeneral({ fontSize: 'large' });
+  assert.equal(api.load().general.ttsMode, 'api');
+  api.saveGeneral({ ttsMode: 'system' });
+  api.saveGeneral({ ttsMode: 'api', ttsVoice: 'echo', ttsKey: '' });
+  const reopened = open();
+  const { general } = reopened.snapshot();
+  for (const [key, value] of Object.entries(limits)) assert.equal(general[key], value);
+  assert.equal(general.fontSize, 'large');
+  assert.equal(general.hasTtsKey, true);
+  assert.deepEqual(reopened.requestTtsConfig(), {
+    url: voice.ttsUrl, model: voice.ttsModel, voice: 'echo', key: 'test-key'
+  });
+});
+
+test('长对话输入草稿只写小日志，重启后仍在，提交后旧日志不会复活', async () => {
+  const f = fixture();
+  const { api, id, store } = f;
+  const other = api.newSession();
+  store.editSession(id, s => {
+    s.messages = Array.from({ length: 3000 }, () => [{ role: 'user', text: '问' },
+      { role: 'assistant', text: '答'.repeat(400) }]).flat();
+  });
+  const before = f.writes();
+  api.load().sessions.find(s => s.id === id).draft = '本地修改';
+  assert.equal(store.getSession(id).draft, '');
+  const opened = api.openSession(id);
+  api.draft(id, '发出'); api.draft(other, '保留');
+  api.flush();
+  assert.equal(f.writes(), before);
+  const log = f.log();
+  assert.ok(log.length < 300);
+  assert.equal(f.open().getSession(id).draft, '发出');
+  assert.equal(f.open().getSession(id).updatedAt, opened);
+  f.results.push('收到');
+  api.send(id, '发出'); await tick();
+  f.restoreLog(log);
+  const reopened = f.open();
+  assert.equal(reopened.getSession(id).draft, '');
+  assert.equal(reopened.getSession(other).draft, '保留');
+  const done = f.events.find(e => e.type === 'done');
+  assert.equal(done.count, 6002);
+  assert.equal(done.tail.length, 2);
+  assert.ok(JSON.stringify(done).length < 1000);
+});
+
+for (const format of ['text','json']) {
+  test(format + ' 超长一字只暂存，重启后接受并保留新草稿，宽松模式直接接受', async () => {
+    const { api, id, results, open, calls, attach } = fixture(format);
+    api.saveGeneral({ maxReply: 4 });
+    const text = '春风又绿了';
+    const raw = format === 'text' ? '<think>内部</think>' + text : JSON.stringify({ reply: text });
+    results.push(raw, raw);
+    api.send(id, '问'); await tick();
+    const store = open(), next = attach(store);
+    const session = store.getSession(id);
+    assert.equal(session.messages.length, 0);
+    assert.equal(session.recovery.text, text);
+    assert.equal(calls.length, 1);
+    next.draft(id, '新的草稿');
+    next.recoverReply(id, 'keep');
+    assert.equal(store.getSession(id).draft, '新的草稿');
+    assert.equal(store.getSession(id).messages[1].text, text);
+    assert.throws(() => next.recoverReply(id, 'keep'), /没有暂存/);
+    next.saveGeneral({ maxReply: 4, replyLimitMode: 'soft' });
+    next.send(id, '继续'); await tick();
+    assert.equal(store.getSession(id).messages.length, 4);
+    assert.match(calls[1].system, /最多 4/);
+  });
+}
+
+test('停止后忽略迟到内容，接续中断仍保留两段，最终只写入一轮原提问和合并正文', async () => {
+  const { api, store, id, results, calls } = fixture();
+  results.push(delta => {
+    delta('甲');
+    let finish;
+    return { result: new Promise(r => { finish = r; }), cancel() { delta('迟到'); finish('迟到'); } };
+  }, delta => { delta('乙'); return { result: Promise.reject(new Error('断线')) }; }, '丙');
+  api.send(id, '原提问'); api.stop(); await tick();
+  assert.equal(store.getSession(id).recovery.text, '甲');
+  api.recoverReply(id, 'continue'); await tick();
+  assert.equal(store.getSession(id).recovery.text, '甲乙');
+  assert.equal(store.getSession(id).messages.length, 0);
+  api.recoverReply(id, 'continue'); await tick();
+  assert.equal(calls[2].messages.at(-2).text, '甲乙');
+  assert.deepEqual(store.getSession(id).messages.map(m => m.text), ['原提问','甲乙丙']);
+});
+
+test('改写失败保留原回复，重试使用改写提问，接受后可切回原候选', async () => {
+  const { api, store, id, results, calls } = fixture();
+  const interrupted = delta => { delta('新片段'); return { result: Promise.reject(new Error('网络错误')) }; };
+  results.push('原回答', interrupted, interrupted);
+  api.send(id, '原问题'); await tick();
+  api.regenerate(id, 1, '新问题'); await tick();
+  assert.equal(store.getSession(id).messages[1].text, '原回答');
+  api.recoverReply(id, 'retry'); await tick();
+  assert.equal(calls.at(-1).messages.at(-1).text, '新问题');
+  api.recoverReply(id, 'keep');
+  assert.deepEqual(store.getSession(id).messages.map(m => m.text), ['新问题','新片段']);
+  api.selectReply(id, 1, 0);
+  assert.deepEqual(store.getSession(id).messages.map(m => m.text), ['原问题','原回答']);
+});
+
+test('丢弃不写入记忆，保留原草稿，格式错误的原始输出不作为正文提交', async () => {
+  const { api, store, id, results } = fixture('json');
+  results.push('坏格式','修复失败');
+  api.send(id, '输入'); await tick();
+  assert.equal(store.getSession(id).recovery.raw, '坏格式');
+  assert.throws(() => api.recoverReply(id, 'keep'), /正文/);
+  api.recoverReply(id, 'discard');
+  assert.equal(store.getSession(id).draft, '输入');
+  assert.equal(store.getSession(id).messages.length, 0);
+  assert.equal(store.getSession(id).recovery, undefined);
+});
+
+test('桌面流式连接提前结束时保留刷新间隔内的最后一段', async t => {
+  const chunks = ['第一段','第二段'].map(content =>
+    'data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\n\n').join('');
+  t.mock.method(globalThis, 'fetch', async () => new Response(chunks, { headers: { 'content-type': 'text/event-stream' } }));
+  const { api, store, id } = fixture('text', modelRequest);
+  api.send(id, '输入'); await tick();
+  assert.equal(store.getSession(id).recovery.text, '第一段第二段');
+});
