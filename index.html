@@ -6,11 +6,12 @@
   <title>MNJS 模拟角色 · AI 角色对话与小说创作</title>
   <meta name="description" content="用 MNJS 创建角色，探索故事分支，把对话整理成电子书。支持 Windows 和 Android。">
   <link rel="icon" href="assets/mnjs-icon.svg">
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
   <script defer src="page.js?v=6"></script>
 </head>
 <body id="top">
 <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+  <symbol id="github" viewBox="0 0 24 24"><path d="M12 .7a11.6 11.6 0 0 0-3.67 22.6c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.71.08-.71 1.16.08 1.77 1.19 1.77 1.19 1.03 1.78 2.71 1.26 3.38.97.1-.75.4-1.26.73-1.55-2.57-.29-5.28-1.28-5.28-5.72 0-1.26.45-2.29 1.2-3.1-.12-.3-.52-1.48.12-3.07 0 0 .98-.32 3.19 1.18a11.05 11.05 0 0 1 5.8 0c2.21-1.5 3.18-1.18 3.18-1.18.65 1.59.25 2.77.13 3.07.75.81 1.2 1.84 1.2 3.1 0 4.45-2.72 5.43-5.3 5.72.42.36.79 1.06.79 2.15v3.18c0 .31.2.67.8.56A11.6 11.6 0 0 0 12 .7Z"/></symbol>
   <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></symbol>
   <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 4.8Q6 2.5 8 3.7l12 7.2q1.8 1.1 0 2.2L8 20.3Q6 21.5 6 19.2Z"/></symbol>
   <symbol id="moon" viewBox="0 0 24 24"><path d="M20.6 14A9 9 0 0 1 10 3.4 9 9 0 1 0 20.6 14Z"/></symbol>
@@ -25,7 +26,7 @@
     </nav>
     <div class="actions">
       <a class="icon" href="https://github.com/Queer-l/MNJS--AI-character-card" aria-label="GitHub 项目" title="GitHub 项目">
-        <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M12 .7a11.6 11.6 0 0 0-3.67 22.6c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.71.08-.71 1.16.08 1.77 1.19 1.77 1.19 1.03 1.78 2.71 1.26 3.38.97.1-.75.4-1.26.73-1.55-2.57-.29-5.28-1.28-5.28-5.72 0-1.26.45-2.29 1.2-3.1-.12-.3-.52-1.48.12-3.07 0 0 .98-.32 3.19 1.18a11.05 11.05 0 0 1 5.8 0c2.21-1.5 3.18-1.18 3.18-1.18.65 1.59.25 2.77.13 3.07.75.81 1.2 1.84 1.2 3.1 0 4.45-2.72 5.43-5.3 5.72.42.36.79 1.06.79 2.15v3.18c0 .31.2.67.8.56A11.6 11.6 0 0 0 12 .7Z"/></svg>
+        <svg aria-hidden="true" fill="currentColor" stroke="none"><use href="#github"/></svg>
       </a>
       <button class="icon" id="theme" aria-label="切换深浅色主题"><svg><use href="#moon"/></svg></button>
       <a class="primary small" href="#download">免费下载</a>
@@ -93,6 +94,11 @@
         <span>Android 12+<small>APK · 3.3 MB</small></span><svg><use href="#down"/></svg>
       </a>
     </div>
+    <a class="primary github-release" href="https://github.com/Queer-l/MNJS--AI-character-card/releases/latest">
+      <svg aria-hidden="true" fill="currentColor" stroke="none"><use href="#github"/></svg>
+      前往 GitHub 发布页
+      <svg aria-hidden="true"><use href="#arrow"/></svg>
+    </a>
     <div class="more"><a href="https://github.com/Queer-l/MNJS--AI-character-card/releases/download/v0.5.1/SHA256SUMS.txt">校验文件</a> · <a href="https://github.com/Queer-l/MNJS--AI-character-card/releases">历史版本 ↗</a> · <a href="https://github.com/Queer-l/MNJS--AI-character-card/blob/main/LICENSE">非商用许可证 ↗</a></div>
   </section>
   <section id="faq" class="block wrap">

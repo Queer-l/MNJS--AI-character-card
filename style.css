@@ -63,6 +63,8 @@ video{display:block;max-height:72vh;width:min(90%,900px);margin:auto;border-radi
 .downloads span{flex:1;font-size:19px;font-weight:650}
 .downloads small{display:block;font-size:13px;font-weight:400;color:var(--sub)}
 .downloads svg:first-child{width:32px;height:32px;color:var(--green)}
+.github-release{width:min(100%,330px);margin:18px auto 0;padding-inline:12px}
+.github-release svg:last-child{transform:rotate(-45deg)}
 .more{margin-top:24px;color:var(--sub);font-size:14px;word-spacing:9px}
 #faq{border-top:1px solid var(--line);max-width:850px;padding-top:70px}
 details{text-align:left;border-bottom:1px solid var(--line)}
@@ -108,6 +110,8 @@ footer .brand{margin-right:auto;font-size:17px}
   header .bar{width:calc(100% - 16px);height:auto;min-height:62px;flex-wrap:wrap;padding-block:6px}
   .actions{margin-left:auto;flex-wrap:wrap}
   .primary.small{margin-left:0;padding-inline:8px}
+  .more{font-size:13px;word-spacing:normal}
+  .more a{white-space:nowrap}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
 
