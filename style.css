@@ -83,7 +83,7 @@ footer .brand{margin-right:auto;font-size:17px}
   .bar{height:62px;gap:4px}
   .brand{font-size:19px;gap:6px}
   .brand img{width:30px;height:30px}
-  .brand span,.actions>a.icon{display:none}
+  .brand span{display:none}
   .actions{gap:2px}
   .primary.small{height:34px;padding:0 13px;font-size:13px}
   .hero{padding-top:38px}
@@ -103,6 +103,11 @@ footer .brand{margin-right:auto;font-size:17px}
   .downloads{flex-direction:column}
   footer.bar{height:auto;flex-wrap:wrap;gap:14px;padding:22px 0;font-size:13px}
   footer #feedback{order:1;width:100%;text-align:center}
+}
+@media(max-width:350px){
+  header .bar{width:calc(100% - 16px);height:auto;min-height:62px;flex-wrap:wrap;padding-block:6px}
+  .actions{margin-left:auto;flex-wrap:wrap}
+  .primary.small{margin-left:0;padding-inline:8px}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
 
