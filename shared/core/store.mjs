@@ -497,14 +497,19 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     // 内置 Skill 始终保留在最前；用户对内置 Skill 的正文修改按编号恢复。
     const savedBuiltins = new Map(existingList.filter(item => item && isBuiltinSkillId(item.id)).map(item => [item.id, item]));
     let defaultSkill;
+    const retiredTexts = new Set();
     for (const skill of BUILTIN_SKILLS) {
       const saved = savedBuiltins.get(skill.id);
-      const text = saved?.text ? field(saved.text, '系统 Skill', 24000) : skill.text;
+      // 内置 Skill 的 SKILL.md 更新后提升版本号，旧正文自动换成新版；同版本保留用户编辑。
+      const keepSaved = saved?.builtinVersion === skill.version && saved?.text;
+      if (!keepSaved && saved?.text) retiredTexts.add(saved.text);
+      const text = keepSaved ? field(saved.text, '系统 Skill', 24000) : skill.text;
       const builtin = {
         id: skill.id,
         name: uniqueName(skill.name),
         description: skill.description,
         builtin: true,
+        builtinVersion: skill.version,
         text
       };
       if (!defaultSkill) defaultSkill = builtin;
@@ -526,6 +531,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       texts.set(text, id);
     }
     general.prompt = field(general.prompt ?? '', '通用提示词', 24000, false);
+    if (retiredTexts.has(general.prompt)) general.prompt = defaultSkill.text;
     if (!general.defaultSkillInitialized) {
       if (!general.prompt) general.prompt = defaultSkill.text;
       general.defaultSkillInitialized = true;

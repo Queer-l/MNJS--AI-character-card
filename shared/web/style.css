@@ -782,6 +782,8 @@ select[name="profileId"] { min-width: 0; text-overflow: ellipsis; }
 .settings-card .settings-heading { margin-bottom: 0; }
 .settings-heading p { overflow-wrap: anywhere; }
 .prompt-card, .prompt-list, .prompt-list .profile { min-width: 0; }
+.prompt-card #prompt-skill-body > .muted { margin-top: 14px; }
+.prompt-card .prompt-collapse[aria-expanded="false"] { color: var(--accent); }
 .prompt-list { margin-top: 0; min-height: 0; max-height: 55dvh; }
 .prompt-list .profile { overflow-wrap: anywhere; }
 .prompt-list .profile.selected { border-color: var(--accent); background: var(--nav-active-bg); }

@@ -89,6 +89,28 @@ test('导入 Skill 自动启用，重复正文复用已有项，重名追加序�
   assert.deepEqual(names, ['言情文风', '科幻文风', '写实文风', '恐怖文风', '悬疑文风', '古风文风', '古风', '古风 (2)']);
 });
 
+test('内置 Skill 更新版本后旧正文自动迁移，同版本保留用户编辑', () => {
+  const oldText = '旧版成人尺度正文';
+  const legacy = setup({
+    general: {
+      prompt: oldText, defaultSkillInitialized: true,
+      promptPresets: [{ id: BUILTIN_DEFAULT_SKILL_ID, name: '默认', builtin: true, text: oldText }]
+    },
+    profiles: [], activeId: null, sessions: []
+  });
+  const [updated] = legacy.general().promptPresets;
+  assert.equal(updated.text, BUILTIN_DEFAULT_SKILL.text);
+  assert.doesNotMatch(updated.text, /成人尺度|情欲张力|身体反应/);
+  assert.equal(updated.builtinVersion, 2);
+  assert.equal(legacy.general().prompt, BUILTIN_DEFAULT_SKILL.text);
+  assert.equal(legacy.general().promptPresets.length, BUILTIN_SKILLS.length);
+
+  legacy.api.savePromptPreset({ id: BUILTIN_DEFAULT_SKILL_ID, name: updated.name, text: '用户自定义改写' });
+  const reopened = legacy.open().snapshot().general;
+  assert.equal(reopened.promptPresets[0].text, '用户自定义改写');
+  assert.equal(reopened.prompt, '用户自定义改写');
+});
+
 test('旧备份导入后保留用户提示词并补齐内置默认 Skill', () => {
   const legacy = {
     format: 'mnjs-backup', version: 1,

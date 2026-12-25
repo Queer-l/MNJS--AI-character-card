@@ -4,12 +4,12 @@
  * 导入支持标准 SKILL.md、纯文本 .md/.txt 以及 .json 格式。
  */
 export const BUILTIN_SKILL_DEFS = Object.freeze([
-  { id: 'builtin-default-skill', dir: 'default', name: '言情文风' },
-  { id: 'builtin-scifi-skill', dir: 'scifi', name: '科幻文风' },
-  { id: 'builtin-realistic-skill', dir: 'realistic', name: '写实文风' },
-  { id: 'builtin-horror-skill', dir: 'horror', name: '恐怖文风' },
-  { id: 'builtin-mystery-skill', dir: 'mystery', name: '悬疑文风' },
-  { id: 'builtin-ancient-skill', dir: 'ancient', name: '古风文风' }
+  { id: 'builtin-default-skill', dir: 'default', name: '言情文风', version: 2 },
+  { id: 'builtin-scifi-skill', dir: 'scifi', name: '科幻文风', version: 1 },
+  { id: 'builtin-realistic-skill', dir: 'realistic', name: '写实文风', version: 1 },
+  { id: 'builtin-horror-skill', dir: 'horror', name: '恐怖文风', version: 1 },
+  { id: 'builtin-mystery-skill', dir: 'mystery', name: '悬疑文风', version: 1 },
+  { id: 'builtin-ancient-skill', dir: 'ancient', name: '古风文风', version: 1 }
 ]);
 
 export const BUILTIN_SKILLS = BUILTIN_SKILL_DEFS.map(def => ({
@@ -17,6 +17,7 @@ export const BUILTIN_SKILLS = BUILTIN_SKILL_DEFS.map(def => ({
   name: def.name,
   description: '',
   builtin: true,
+  version: def.version,
   text: ''
 }));
 

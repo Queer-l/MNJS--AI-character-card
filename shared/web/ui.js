@@ -45,6 +45,7 @@ const settingsTabs = [
 let settingsTab = 'appearance';
 const selectedRoleTags = new Set();
 let roleTagsCollapsed = localStorage.getItem('mnjs-role-tags-collapsed') === '1';
+let promptSkillsCollapsed = localStorage.getItem('mnjs-prompt-skills-collapsed') === '1';
 let chatDrawerOpen = false;
 let sidebarCollapsed = typeof window !== 'undefined' ? window.innerWidth <= 640 : false;
 const WELCOME_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -1105,10 +1106,12 @@ function minePage() {
       <div class="settings-card prompt-card">
         <div class="settings-heading"><div><h2>系统提示词 Skill</h2><p>选择全局生效的 Skill，或导入外部 SKILL.md / TXT / JSON 文件。每段对话也可在「＋ → 提示词 Skill」单独切换。</p></div>
           <div class="actions">
+            <button class="prompt-collapse" data-action="prompt-collapse" aria-expanded="${!promptSkillsCollapsed}" aria-controls="prompt-skill-body">${promptSkillsCollapsed ? '展开 Skill 列表' : '收起 Skill 列表'}</button>
             <button data-action="prompt-import">导入 Skill</button>
             <button class="primary" data-action="prompt-new">＋ 新建 Skill</button>
           </div>
         </div>
+        <div id="prompt-skill-body" ${promptSkillsCollapsed ? 'hidden' : ''}>
         ${general.promptPresets.length ? `<div class="profile-list prompt-list">${general.promptPresets.map(preset => {
           const active = preset.text === general.prompt;
           const id = escape(preset.id);
@@ -1122,6 +1125,7 @@ function minePage() {
               ${preset.builtin ? '' : `<button class="danger" data-action="prompt-delete" data-id="${id}">删除</button>`}
             </div></article>`;
         }).join('')}</div>` : '<p class="muted">尚未保存 Skill。可以新建或导入不同的文风、视角或叙事规则。</p>'}
+        </div>
       </div>
     </section>`;
   } else if (settingsTab === 'models') {
@@ -1481,6 +1485,19 @@ async function regenerateMessage(replyIndex, replacement, rewrite) {
 function applyTypography(element, settings) {
   element.dataset.fontSize = settings?.fontSize ?? 'default';
   element.dataset.fontFamily = settings?.fontFamily ?? 'default';
+}
+
+function setPromptSkillsCollapsed(collapsed) {
+  promptSkillsCollapsed = Boolean(collapsed);
+  try { localStorage.setItem('mnjs-prompt-skills-collapsed', promptSkillsCollapsed ? '1' : '0'); } catch {}
+  const body = view.querySelector('#prompt-skill-body');
+  if (!body) return;
+  body.hidden = promptSkillsCollapsed;
+  const toggle = view.querySelector('.prompt-collapse');
+  if (toggle) {
+    toggle.setAttribute('aria-expanded', String(!promptSkillsCollapsed));
+    toggle.textContent = promptSkillsCollapsed ? '展开 Skill 列表' : '收起 Skill 列表';
+  }
 }
 
 function promptEditor(preset = {}) {
@@ -2387,9 +2404,11 @@ const actions = {
   'prompt-settings': () => {
     editor.close();
     settingsTab = 'appearance';
+    setPromptSkillsCollapsed(false);
     go('mine');
     view.querySelector('.prompt-card')?.scrollIntoView({ block: 'start' });
   },
+  'prompt-collapse': () => setPromptSkillsCollapsed(!promptSkillsCollapsed),
   'model-settings': () => {
     editor.close();
     settingsTab = 'models';
