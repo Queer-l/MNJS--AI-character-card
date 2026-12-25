@@ -1,7 +1,7 @@
 const $ = selector => document.querySelector(selector);
 if (location.protocol === 'file:') {
   for (const link of document.querySelectorAll('#download a[href*="/releases/download/"]')) {
-    link.href = '../dist/v0.5.1-multitag/' + link.pathname.split('/').pop();
+    link.href = '../dist/' + link.pathname.split('/').pop();
     link.download = '';
   }
 }
