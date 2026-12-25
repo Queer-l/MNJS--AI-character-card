@@ -607,12 +607,16 @@ function memoryProgress(session) {
   const status = data.memoryStatus?.[session.id];
   const busy = status === 'running';
   const failed = status === 'failed';
-  const interval = data.general?.summaryRounds ?? 4;
+  const autoCompact = data.general?.autoCompact !== false;
+  const usage = data.contextUsage?.[session.id];
   const pending = Math.max(0, Math.ceil((session.messages.length - (session.summaryCoveredMessages || 0)) / 2));
-  const label = busy ? '后台整理中…' : failed ? '整理失败，旧记忆已保留' : pending ? `待整理 ${pending} 轮` : '暂无待整理对话';
+  const label = busy ? '后台压缩整理中…' : failed ? '整理失败，旧记忆已保留' : pending ? `未压缩 ${pending} 轮` : '暂无待整理对话';
+  const usageText = usage
+    ? `当前上下文约 ${usage.tokens.toLocaleString('zh-CN')} / ${(usage.limit / 1000).toFixed(0)}K Tokens（${(usage.ratio * 100).toFixed(1)}%）`
+    : '';
   return `<div class="drawer-card-head"><span role="status">${label}</span>
     <button data-action="memory-update" ${busy || !pending || generation?.id === session.id || !chatProfile(session) ? 'disabled' : ''}>${failed ? '重试' : '立即整理'}</button></div>
-    <small>${interval ? `每 ${interval} 轮自动整理` : '仅手动整理'} · 会单独调用模型</small>`;
+    <small>${usageText ? usageText + ' · ' : ''}${autoCompact ? '达 70% 自动压缩' : '仅手动整理'}</small>`;
 }
 
 function replyStats(stats) {
@@ -1522,10 +1526,13 @@ function generalEditor() {
       <label>Top-P（0–1）<input name="topP" type="number" min="0" max="1" step="0.05" value="${general.topP ?? ''}" placeholder="默认"></label>
     </div>
     <div class="reply-limits">
-      <label>自动总结间隔（轮）<input name="summaryRounds" type="number" min="0" max="20" required value="${general.summaryRounds ?? 4}"></label>
-      <label>历史原文预算（字符）<input name="historyChars" type="number" min="2000" max="200000" required value="${general.historyChars ?? 32000}"></label>
+      <label>上下文窗口（Token）<input name="contextWindow" type="number" min="4000" max="2000000" step="1000" required value="${general.contextWindow ?? 1000000}"></label>
+      <label>自动压缩记忆<select name="autoCompact">
+        <option value="true" ${general.autoCompact !== false ? 'selected' : ''}>开启（达 70% 自动压缩）</option>
+        <option value="false" ${general.autoCompact === false ? 'selected' : ''}>关闭（仅手动整理）</option>
+      </select></label>
     </div>
-    <p class="muted">总结间隔设为 0 可关闭自动整理。后台总结会单独请求当前模型，可能产生费用。未整理的原文会尽量保留，超预算时优先保留最近完整轮次，并在开启自动整理时提前总结。预算不包含角色设定、总结和本次输入。</p>
+    <p class="muted">实时估算当前上下文 Token 数，达到上下文窗口 70%（默认 1M 的 70%，即 700K Tokens）时自动后台压缩，最大化保留前缀缓存命中率。压缩后保留最近原文轮数作为衔接。</p>
     <div class="reply-limits">
       ${[['assistantBubble', '角色消息样式'], ['userBubble', '用户消息样式']].map(([key, label]) => `
         <label>${label}<select name="${key}">${Object.entries(bubbleLabels).map(([value, name]) =>

@@ -137,13 +137,13 @@ test('自动与手动记忆整理使用当前对话配置，角色创作仍使�
   const { api, calls, b, role } = setup();
   const id = role('甲');
   const chat = api.newSession(id);
-  api.saveGeneral({ summaryRounds: 1 });
+  api.saveGeneral({ contextWindow: 4000 });
   api.setSessionProfile(chat, b);
-  api.send(chat, '第一轮');
+  api.send(chat, '第'.repeat(2500));
   await done();
   assert.equal(calls.at(-1).schemaType, 'memory');
   assert.equal(calls.at(-1).model, 'B');
-  api.saveGeneral({ summaryRounds: 0 });
+  api.saveGeneral({ autoCompact: false });
   api.send(chat, '第二轮');
   await done();
   api.setSessionProfile(chat, null);

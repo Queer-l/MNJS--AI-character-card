@@ -5,9 +5,9 @@
  * 工作区备份迁移、AI 小说润色与多格式导出，并统一注册所有 IPC / 桥接动作。
  */
 import { endpoint, field, latestMemory, memorySnapshot, memoryFields, readChatOptions } from './store.mjs';
-import { matchLorebook, narrativeFields, numericFields, narrativePrompt, rewritePrompt } from './narrative.mjs';
+import { matchLorebook, narrativeFields, numericFields, staticNarrativePrompt, dynamicNarrativePrompt, rewritePrompt } from './narrative.mjs';
 import { extractStreamingReply, plainReplyText } from './stream-reply.mjs';
-import { createMemoryManager, historyWindow } from './memory.mjs';
+import { createMemoryManager, historyWindow, estimateSessionContext } from './memory.mjs';
 import { registerRoulette } from './roulette.mjs';
 import { registerArt } from './art.mjs';
 import { registerPlugins } from './plugins.mjs';
@@ -75,29 +75,34 @@ function createWorkspace({
     timers.delete(id);
   }
 
-  function conversationPrompt(session, general, triggeredLore, options, guidance) {
+  function conversationPrompt(session, general, triggeredLore, options, staticGuidance, dynamicGuidance, omitted) {
     const character = session.character;
     const persona = session.persona;
     const prompt = session.promptPresetId == null ? general.prompt
       : general.promptPresets.find(p => p.id === session.promptPresetId)?.text;
     return [
+      // 1. 静态前缀（整场对话几乎不变，优先命中 KV / Prompt 缓存）
       prompt && '通用提示词：\n' + prompt,
       persona && `用户人设（${persona.name}）：\n${persona.description}`,
       character && '角色设定：\n' + character.prompt,
       character?.attachment && '补充角色设定（JSON）：\n' + character.attachment.content,
-      triggeredLore.length && '触发的世界书设定：\n' + triggeredLore.map(m => m.line).join('\n\n'),
+      staticGuidance,
+      options.replyFormat === 'text' ? '直接输出本轮对话正文，不要添加字段名、代码块、总结或思考过程。'
+        : '只返回一个 JSON 对象 {"reply":"本轮回复"}。reply 是面向用户的正文，正确转义引号、反斜杠和换行。不输出总结、其他字段或代码块。',
+      general.minReply !== null && `正文最少 ${general.minReply} 个字符。`,
+      general.maxReply !== null && `正文最多 ${general.maxReply} 个字符。`,
+      '字数只计算正文，按 Unicode 字符计数，包含标点及内部空格。',
+      session.prePrompt && '前置提示词：\n' + session.prePrompt,
+      // 2. 半静态记忆层（仅在上下文压缩或手动整理后更新）
       session.openingSummary && session.openingSummary !== '暂无' && options.greetingMode !== 'full'
         ? '开场事实（非当前场景）：\n' + session.openingSummary
         : character?.greeting && '对话已从这句开场白开始：\n' + character.greeting,
       ...['longSummary','relationshipSummary','shortSummary','sceneSummary','pendingSummary']
         .map(k => session[k] && session[k] !== '暂无' && memoryFields[k] + '：\n' + session[k]),
-      session.prePrompt && '前置提示词：\n' + session.prePrompt,
-      guidance,
-      options.replyFormat === 'text' ? '直接输出本轮对话正文，不要添加字段名、代码块、总结或思考过程。'
-        : '只返回一个 JSON 对象 {"reply":"本轮回复"}。reply 是面向用户的正文，正确转义引号、反斜杠和换行。不输出总结、其他字段或代码块。',
-      general.minReply !== null && `正文最少 ${general.minReply} 个字符。`,
-      general.maxReply !== null && `正文最多 ${general.maxReply} 个字符。`,
-      '字数只计算正文，按 Unicode 字符计数，包含标点及内部空格。'
+      // 3. 每轮动态层（放在最末尾，避免打断前面静态与记忆前缀缓存）
+      triggeredLore.length && '触发的世界书设定：\n' + triggeredLore.map(m => m.line).join('\n\n'),
+      dynamicGuidance,
+      omitted && '有部分早期原文未纳入本轮上下文，无法确认的细节请向用户询问。'
     ].filter(Boolean).join('\n\n');
   }
 
@@ -458,8 +463,9 @@ function createWorkspace({
     if (omitted) notify({ type: 'history-limit', id });
     const history = prior.slice(offset).map(({ role, text }) => ({ role, text }));
     const triggeredLore = matchLorebook(context.character, prior, message.text, options);
-    const guidance = [
-      narrativePrompt(history, options, context.character, general),
+    const staticGuidance = staticNarrativePrompt(options, context.character, general);
+    const dynamicGuidance = [
+      dynamicNarrativePrompt(history, options),
       rewritePrompt(rewrite, session.messages[replyIndex]?.text)
     ].filter(Boolean).join('\n');
     const payload = {
@@ -475,8 +481,7 @@ function createWorkspace({
       repetitionPenalty: options.repetitionPenalty,
       messages: prefix ? [...history, message, { role: 'assistant', text: prefix },
         { role: 'user', text: '接着上一条未完成的正文继续写，只输出后续内容，不复述已有部分。' }] : [...history, message],
-      system: conversationPrompt(context, general, triggeredLore, options, guidance) +
-        (omitted ? '\n有部分早期原文未纳入本轮上下文，无法确认的细节请向用户询问。' : '')
+      system: conversationPrompt(context, general, triggeredLore, options, staticGuidance, dynamicGuidance, omitted)
     };
     const pending = { input: message.text, replyIndex, rewrite, count: session.messages.length,
       loreIndices: triggeredLore.map(m => m.index) };
@@ -579,12 +584,13 @@ function createWorkspace({
         ...session, draft: timers.get(session.id)?.text ?? session.draft
       }));
       snapshot.memoryStatus = Object.fromEntries(snapshot.sessions.map(s => [s.id, memory.status(s.id)]));
+      snapshot.contextUsage = Object.fromEntries(snapshot.sessions.map(s => [s.id, estimateSessionContext(s, snapshot.general)]));
       return snapshot;
     });
     handle('endpoint', endpoint);
     handle('saveGeneral', input => {
       store.saveGeneral(input);
-      if (!store.snapshot().general.summaryRounds) memory.clear();
+      if (store.snapshot().general.autoCompact === false) memory.clear();
     });
     handle('summarizeNow', id => {
       if (running?.id === id) throw new Error('请等本轮回复完成');

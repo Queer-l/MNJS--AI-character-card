@@ -129,7 +129,7 @@ export function repetitionHints(history, options = {}) {
   return hints;
 }
 
-export function narrativePrompt(history, options, role, limits = {}) {
+export function staticNarrativePrompt(options = {}, role, limits = {}) {
   const style = options.style ?? (role ? 'natural' : 'custom');
   const length = options.lengthMode ?? (role ? 'adaptive' : undefined);
   const notes = [styles[style]];
@@ -149,9 +149,16 @@ export function narrativePrompt(history, options, role, limits = {}) {
   }
   if (length==='adaptive' && style !== 'custom') notes.push('按当前内容决定篇幅，简单回应可只写一句，关键场景再展开。');
   if (lengths[length] && limits.minReply == null && limits.maxReply == null) notes.push('建议约'+lengths[length]+'字，允许随内容浮动。');
-  const hints = repetitionHints(history,options);
-  if (hints.length) notes.push('近期重复特征（只作参考，保留必要称呼与指定格式）：'+hints.join('；')+'。');
   return notes.filter(Boolean).join('\n');
+}
+
+export function dynamicNarrativePrompt(history, options = {}) {
+  const hints = repetitionHints(history, options);
+  return hints.length ? '近期重复特征（只作参考，保留必要称呼与指定格式）：' + hints.join('；') + '。' : '';
+}
+
+export function narrativePrompt(history, options, role, limits = {}) {
+  return [staticNarrativePrompt(options, role, limits), dynamicNarrativePrompt(history, options)].filter(Boolean).join('\n');
 }
 
 const directions = {

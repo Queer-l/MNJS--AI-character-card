@@ -19,7 +19,7 @@ const defaultReader = { fontSize: 16, lineHeight: 1.85, theme: 'dark', font: 'sa
 const defaultGeneral = {
   prompt: '', minReply: null, maxReply: null, assistantBubble: 'classic', userBubble: 'classic',
   fontSize: 'default', fontFamily: 'default', appTheme: 'emerald',
-  recentRounds: 4, summaryRounds: 4, historyChars: 32000, temperature: null, topP: null, maxTokens: null,
+  recentRounds: 4, contextWindow: 1000000, autoCompact: true, historyChars: null, temperature: null, topP: null, maxTokens: null,
   ttsMode: 'system', ttsUrl: '', ttsModel: 'tts-1', ttsVoice: 'alloy', ttsSecret: '',
   reader: defaultReader,
   welcomeDismissed: false, welcomeLastShownAt: 0
@@ -317,7 +317,13 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     pc: Array.isArray(data.removedBundledPlugins?.pc) ? data.removedBundledPlugins.pc : []
   };
   data.activePersonaId ??= null;
+  const hadContextWindow = data.general?.contextWindow !== undefined;
   data.general = { ...defaultGeneral, ...data.general, reader: { ...defaultReader, ...data.general?.reader } };
+  if (!hadContextWindow) {
+    if (data.general.summaryRounds === 0) data.general.autoCompact = false;
+    if (data.general.historyChars === 32000) data.general.historyChars = null;
+  }
+  delete data.general.summaryRounds;
   normalizePrompts(data.general, data.sessions);
   ensureBuiltinGuide(data.books);
 
@@ -581,8 +587,17 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       fontFamily: input.fontFamily ?? data.general.fontFamily,
       appTheme: appThemes.includes(input.appTheme) ? input.appTheme : (data.general.appTheme ?? 'emerald'),
       recentRounds: intInRange(input.recentRounds ?? data.general.recentRounds, '保留最近原文轮数', 0, 20, false),
-      summaryRounds: intInRange(input.summaryRounds ?? data.general.summaryRounds, '自动总结间隔', 0, 20, false),
-      historyChars: intInRange(input.historyChars ?? data.general.historyChars, '历史原文字数预算', 2000, 200000, false),
+      contextWindow: intInRange(input.contextWindow ?? data.general.contextWindow ?? defaultGeneral.contextWindow, '上下文窗口上限', 4000, 2000000, false),
+      autoCompact: input.autoCompact !== undefined
+        ? input.autoCompact === true || input.autoCompact === 'true' || input.autoCompact === 'on'
+        : input.summaryRounds !== undefined
+          ? Number(input.summaryRounds) > 0
+          : data.general.autoCompact !== false,
+      historyChars: input.historyChars === '' || input.historyChars === null
+        ? null
+        : input.historyChars !== undefined
+          ? intInRange(input.historyChars, '历史原文字数预算', 2000, 2000000, true)
+          : (data.general.historyChars ?? null),
       temperature: floatInRange(input.temperature, 'Temperature', 0, 2),
       topP: floatInRange(input.topP, 'Top-P', 0, 1),
       maxTokens: intInRange(input.maxTokens, '最大输出 Token', 64, 32768, true),

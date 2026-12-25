@@ -124,15 +124,15 @@ test('世界书优先级、直接命中、预算、冷却、用户模式与角�
 });
 
 test('首次整理提取开场与分层记忆，分支和切换候选保留各自的事实',async()=>{
-  const {api,id,calls,send,store,responses}=fixture({}, {summaryRounds:1});
+  const {api,id,calls,send,store,responses}=fixture({}, {contextWindow:4000});
   const summary={shortSummary:'刚到码头',longSummary:'彼此相识',openingSummary:'海边初遇',sceneSummary:'码头',relationshipSummary:'朋友',pendingSummary:'找船'};
   responses.push({reply:'好'},summary,{reply:'继续'},{...summary,sceneSummary:'船上',pendingSummary:'暂无'});
-  await send();
+  await send('进'.repeat(2500));
   assert.equal(calls.length,2);
   const first=JSON.parse(calls[1].messages[0].text);
   assert.match(first.greeting,/开场原文/);
   assert.ok(!JSON.stringify(first).includes('角色私有设定'));
-  await send();
+  await send('续'.repeat(2500));
   for(const val of Object.values(summary))assert.ok(calls[2].system.includes(val));
   assert.doesNotMatch(calls[2].system,/开场原文/);
   assert.equal(JSON.parse(calls[3].messages[0].text).greeting,undefined);
@@ -149,15 +149,32 @@ test('首次整理提取开场与分层记忆，分支和切换候选保留各�
   assert.equal(store.getSession(id).sceneSummary,'岸边');
 });
 
+test('提示词按静态前缀、记忆层、动态尾部的顺序排列以提高缓存命中率', async () => {
+  const { api, id, calls, send } = fixture({}, { autoCompact: false });
+  api.saveContext(id, 'longSummary', '长期记忆内容');
+  api.saveContext(id, 'prePrompt', '会话前置指令');
+  await send('灯塔');
+  await send('灯塔');
+  await send('灯塔');
+  const sys = calls[2].system;
+  const iRole = sys.indexOf('角色设定：');
+  const iFormat = sys.indexOf('只返回一个 JSON 对象');
+  const iPre = sys.indexOf('前置提示词：');
+  const iMem = sys.indexOf('长期总结：');
+  const iLore = sys.indexOf('触发的世界书设定：');
+  const iHints = sys.indexOf('近期重复特征');
+  assert.ok(iRole >= 0 && iRole < iFormat && iFormat < iPre && iPre < iMem && iMem < iLore && iLore < iHints, sys);
+});
+
 test('旧式总结不移除开场，定向重生成仅用一次，原稿与自定义要求不污染后续输入',async()=>{
-  const {api,id,calls,send,store,responses}=fixture({}, {summaryRounds:1});
+  const {api,id,calls,send,store,responses}=fixture({}, {contextWindow:4000});
   responses.push({reply:'原稿片段'},{shortSummary:'旧摘要',longSummary:'旧事实'});
-  await send('今晚出发');
-  api.saveGeneral({summaryRounds:0});
+  await send('今晚出发'+'走'.repeat(2500));
+  api.saveGeneral({autoCompact:false});
   assert.throws(()=>api.regenerate(id,1,undefined,{mode:'custom',text:'  '}),/改写/);
   api.regenerate(id,1,undefined,{mode:'custom',text:'改成书信体'});await tick();
   assert.match(calls[2].system,/原稿片段/);assert.match(calls[2].system,/改成书信体/);
-  assert.equal(calls[2].messages.at(-1).text,'今晚出发');
+  assert.match(calls[2].messages.at(-1).text,/^今晚出发/);
   assert.equal(store.getSession(id).messages[1].variants.length,2);
   api.selectReply(id,1,0);
   await send();
