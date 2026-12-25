@@ -701,10 +701,32 @@ select[name="profileId"] { min-width: 0; text-overflow: ellipsis; }
 .drawer-text { font-size: calc(12px * var(--text-scale)); color: var(--muted); line-height: 1.5; max-height: 92px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .drawer-tags { display: flex; flex-wrap: wrap; gap: 5px; }
 
-#composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px; border-radius: 16px; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18); padding-bottom: 2px; container-type: inline-size; }
+#composer { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 10px; border-radius: 16px; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18); padding-bottom: 2px; container-type: inline-size; }
 #composer svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#composer .instruction-toggle {
+  min-width: 44px; padding: 0 9px; align-self: end; background: transparent;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 15px; font-weight: 600; letter-spacing: 1px; color: var(--accent);
+}
+#composer .instruction-toggle[aria-expanded="true"] { background: var(--nav-active-bg); border-color: var(--accent); }
+.instruction-menu {
+  position: absolute; left: 8px; bottom: calc(100% + 8px); z-index: 30;
+  width: min(240px, calc(100% - 16px)); max-height: min(280px, 42dvh);
+  overflow-y: auto; overscroll-behavior: contain;
+  padding: 6px; display: grid; gap: 2px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+}
+.instruction-menu[hidden] { display: none; }
+.instruction-menu button {
+  width: 100%; min-height: 38px; padding: 6px 10px; border: none; border-radius: 8px;
+  background: transparent; box-shadow: none; text-align: left;
+  font-size: calc(13px * var(--text-scale)); color: inherit;
+}
+.instruction-menu button:hover, .instruction-menu button:focus-visible { background: var(--raised); color: var(--accent); }
 #composer .tools-toggle, .chat-tool-grid button { display: grid; justify-items: center; align-items: center; background: transparent; border: none; box-shadow: none; padding: 0; }
-#composer .tools-toggle { width: 44px; height: 44px; justify-self: center; }
+#composer .tools-toggle { width: 44px; height: 44px; justify-self: center; grid-column: 3; }
+#composer .composer-controls > span { grid-column: 1 / 3; }
 #composer .tools-toggle svg { width: 29px; height: 29px; }
 #composer .tools-toggle[aria-expanded="true"] svg { transform: rotate(45deg); color: var(--accent); }
 #chat-tools { grid-column: 1 / -1; border-top: 1px solid var(--line); max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; }
@@ -726,6 +748,8 @@ select[name="profileId"] { min-width: 0; text-overflow: ellipsis; }
   #composer .tools-toggle svg { transition: transform .2s; }
   #chat-tools:not([hidden]) { animation: reveal-tools .18s ease-out; }
   @keyframes reveal-tools { from { opacity: 0; transform: translateY(10px); } }
+  .instruction-menu:not([hidden]) { animation: reveal-instructions .16s ease-out; }
+  @keyframes reveal-instructions { from { opacity: 0; transform: translateY(8px); } }
 }
 
 @media (max-width: 960px) {

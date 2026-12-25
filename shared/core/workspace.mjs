@@ -598,6 +598,7 @@ function createWorkspace({
     });
     handle('saveAppTheme', theme => store.saveAppTheme(theme));
     handle('savePromptPreset', input => store.savePromptPreset(input));
+    handle('importSkill', input => store.importSkill(input));
     handle('activatePromptPreset', id => store.activatePromptPreset(id));
     handle('deletePromptPreset', id => store.deletePromptPreset(id));
     handle('saveWelcomeState', input => store.saveWelcomeState(input));

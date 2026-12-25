@@ -25,7 +25,8 @@ function setup(options = {}) {
   workspace.register((name, fn)=>{api[name]=fn;});
   api.saveProfile({name:'本地测试',model:'M',key:'test',address:'https://example.invalid',format:'chat'});
   api.activateProfile(api.load().profiles[0].id);
-  api.saveGeneral(options);
+  // 清空可编辑的系统提示词，避免默认 Skill 正文长度影响 Token 阈值用例。
+  api.saveGeneral({ ...options, prompt: '' });
   const id = api.newSession();
   const send = async text => { api.send(id,text); await tick(); };
   const finish = async (i=0) => {

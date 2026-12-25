@@ -84,8 +84,9 @@ public final class MainActivity extends Activity {
                                  "/plugins/games/battle-ui.js", "/plugins/games/undercover-ui.js",
                                  "/plugins/games/moments-ui.js" -> "text/javascript";
                             case "/mnjs-icon.svg" -> "image/svg+xml";
-                            // Only serve flat, bundled ES modules from the shared core directory.
-                            default -> path.matches("/core/[a-z0-9-]+\\.mjs") ? "text/javascript" : null;
+                            // Serve flat bundled ES modules plus the built-in Skill folder (skills/<name>/SKILL.md).
+                            default -> path.matches("/core/[a-z0-9-]+\\.mjs") ? "text/javascript"
+                                : path.matches("/core/skills/[a-z0-9-]+/SKILL\\.md") ? "text/markdown" : null;
                         };
                         if (mime != null) {
                             try (var input = getAssets().open("web" + path)) {

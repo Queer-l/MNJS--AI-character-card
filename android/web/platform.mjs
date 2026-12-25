@@ -1,4 +1,5 @@
 import { createStoreWithStorage, field } from './core/store.mjs';
+import { ensureBuiltinSkills } from './core/skills.mjs';
 import { createWorkspace } from './core/workspace.mjs';
 import { fromBase64, toBase64 } from './core/formats.mjs';
 import bundled from './core/android-plugins.mjs';
@@ -150,5 +151,6 @@ function initializePlatform() {
   });
 }
 
+await ensureBuiltinSkills();
 initializePlatform();
 await import('./ui.js');

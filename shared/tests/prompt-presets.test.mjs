@@ -21,7 +21,11 @@ function setup(prompt = '') {
 
 test('旧提示词自动保留，另存备用、切换、编辑、停用、删除与重启', () => {
   const { api, general, open } = setup('原有文风\n第二行');
-  const [original] = general().promptPresets;
+  assert.equal(general().promptPresets.length, 7);
+  const [builtin, ...rest] = general().promptPresets;
+  assert.equal(builtin.builtin, true);
+  assert.equal(builtin.name, '言情文风');
+  const original = rest.find(p => !p.builtin);
   assert.equal(original.text, general().prompt);
   const id = api.savePromptPreset({name:'日常', text:'自然对话'});
   assert.equal(general().prompt, original.text);
@@ -34,11 +38,12 @@ test('旧提示词自动保留，另存备用、切换、编辑、停用、删�
   assert.equal(general().prompt, '朋友聊天');
   api.activatePromptPreset(null);
   assert.equal(open().snapshot().general.prompt, '');
-  assert.equal(general().promptPresets.length, 1);
+  assert.equal(general().promptPresets.length, 7);
   api.activatePromptPreset(id);
   api.deletePromptPreset(id);
   assert.equal(general().prompt, '');
-  assert.equal(general().promptPresets.length, 0);
+  assert.equal(general().promptPresets.length, 6);
+  assert.throws(() => api.deletePromptPreset(builtin.id), /内置 Skill 不可删除/);
 });
 
 test('只发送当前启用的通用提示词，切换不覆盖对话前置提示词', async () => {
@@ -66,9 +71,9 @@ test('通用设置另存新文本，预设随备份合并或替换，非法操�
   const backup = store.exportBackupData();
   const third = api.savePromptPreset({name:'第三套', text:'其他内容'});
   store.importBackupData(backup);
-  assert.equal(general().promptPresets.length, 3);
+  assert.equal(general().promptPresets.length, 9);
   store.importBackupData(backup, 'replace');
-  assert.equal(general().promptPresets.length, 2);
+  assert.equal(general().promptPresets.length, 8);
   assert.throws(() => api.activatePromptPreset(third), /不存在/);
   assert.throws(() => api.savePromptPreset({name:'新建',text:'原文'}), /已保存/);
   assert.throws(() => api.savePromptPreset({name:'空白',text:'  '}), /必填/);

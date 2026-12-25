@@ -9,7 +9,7 @@ const actions = [
   'load', 'endpoint', 'saveProfile', 'activateProfile', 'deleteProfile', 'testProfile',
   'exportNovel', 'openNovel', 'syncNovel', 'saveNovelProgress', 'renameNovelChapter', 'downloadNovel', 'editNovel', 'deleteNovel', 'polishNovelChapter',
   'saveGeneral', 'saveAppTheme', 'saveWelcomeState', 'saveReaderSettings', 'savePersona', 'deletePersona', 'activatePersona',
-  'savePromptPreset', 'activatePromptPreset', 'deletePromptPreset', 'setSessionPrompt',
+  'savePromptPreset', 'importSkill', 'activatePromptPreset', 'deletePromptPreset', 'setSessionPrompt',
   'exportBackup', 'importBackup', 'cleanupImages', 'exportRolePng', 'importRoleCard', 'ttsSpeak',
   'saveContext', 'summarizeNow', 'drawRole', 'completeRole', 'repairRole', 'saveRole', 'deleteRole',
   'newSession', 'openSession', 'deleteSession', 'branchSession', 'draft', 'recoverReply', 'send', 'regenerate', 'selectReply', 'stop',

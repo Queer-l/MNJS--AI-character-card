@@ -5,6 +5,7 @@
  */
 import { readRouletteBackup, readRouletteLibrary } from './roulette-data.mjs';
 import { narrativeFields, numericFields } from './narrative.mjs';
+import { BUILTIN_SKILLS, parseSkillFile, isBuiltinSkillId } from './skills.mjs';
 
 const formats = Object.freeze({ chat: '/chat/completions', responses: '/responses', anthropic: '/messages' });
 const supportedProfile = profile => Object.hasOwn(formats, profile.format);
@@ -492,20 +493,46 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       names.add(name);
       return name;
     }
-    for (const item of Array.isArray(general.promptPresets) ? general.promptPresets : []) {
+    const existingList = Array.isArray(general.promptPresets) ? general.promptPresets : [];
+    // 内置 Skill 始终保留在最前；用户对内置 Skill 的正文修改按编号恢复。
+    const savedBuiltins = new Map(existingList.filter(item => item && isBuiltinSkillId(item.id)).map(item => [item.id, item]));
+    let defaultSkill;
+    for (const skill of BUILTIN_SKILLS) {
+      const saved = savedBuiltins.get(skill.id);
+      const text = saved?.text ? field(saved.text, '系统 Skill', 24000) : skill.text;
+      const builtin = {
+        id: skill.id,
+        name: uniqueName(skill.name),
+        description: skill.description,
+        builtin: true,
+        text
+      };
+      if (!defaultSkill) defaultSkill = builtin;
+      prompts.push(builtin);
+      ids.set(builtin.id, builtin.id);
+      texts.set(builtin.text, builtin.id);
+    }
+
+    for (const item of existingList) {
+      if (item && isBuiltinSkillId(item.id)) continue;
       const text = field(item?.text, '通用提示词', 24000);
       const id = field(item.id, '提示词编号', 80);
       if (ids.has(id)) throw new Error('提示词编号重复');
       // 合并备份时，相同正文可能来自不同的预设编号。
       ids.set(id, texts.get(text) ?? id);
       if (texts.has(text)) continue;
-      prompts.push({ id, name: uniqueName(field(item.name, '提示词名称', 80)), text });
+      const description = field(item?.description ?? '', 'Skill 简介', 200, false);
+      prompts.push({ id, name: uniqueName(field(item.name, '提示词名称', 80)), description, text });
       texts.set(text, id);
     }
     general.prompt = field(general.prompt ?? '', '通用提示词', 24000, false);
+    if (!general.defaultSkillInitialized) {
+      if (!general.prompt) general.prompt = defaultSkill.text;
+      general.defaultSkillInitialized = true;
+    }
     if (general.prompt && !texts.has(general.prompt)) {
       const name = uniqueName(general.prompt.split(/[\r\n]/, 1)[0].slice(0, 32).trim());
-      prompts.push({ id: randomUUID(), name, text: general.prompt });
+      prompts.push({ id: randomUUID(), name, description: '', text: general.prompt });
     }
     general.promptPresets = prompts;
     for (const session of sessions) {
@@ -517,40 +544,69 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   // null 跟随全局，空字符串仅在当前对话停用，其他值引用已保存的预设。
   function setSessionPrompt(id, presetId) {
     if (presetId !== null && presetId !== '' && !data.general.promptPresets.some(p => p.id === presetId)) {
-      throw new Error('提示词不存在，请重新选择');
+      throw new Error('Skill 不存在，请重新选择');
     }
     editSession(id, session => { session.promptPresetId = presetId; });
   }
 
   function savePromptPreset(input) {
-    const name = field(input.name, '提示词名称', 80);
-    const text = field(input.text, '通用提示词', 24000);
+    const name = field(input.name, 'Skill 名称', 80);
+    const description = field(input.description ?? '', 'Skill 简介', 200, false);
+    const text = field(input.text, 'Skill 内容', 24000);
     const id = input.id || randomUUID();
     update(({ general }) => {
       const presets = general.promptPresets;
       const previous = presets.find(p => p.id === id);
-      if (input.id && !previous) throw new Error('提示词不存在');
-      if (presets.some(p => p.id !== id && p.name === name)) throw new Error('提示词名称已存在，请换个名称');
-      if (presets.some(p => p.id !== id && p.text === text)) throw new Error('相同的提示词已保存，请直接使用');
+      if (input.id && !previous) throw new Error('Skill 不存在');
+      if (presets.some(p => p.id !== id && p.name === name)) throw new Error('Skill 名称已存在，请换个名称');
+      if (presets.some(p => p.id !== id && p.text === text)) throw new Error('相同的 Skill 已保存，请直接使用');
       if (input.activate === true || previous?.text === general.prompt) general.prompt = text;
-      if (previous) Object.assign(previous, { name, text });
-      else presets.push({ id, name, text });
+      if (previous) Object.assign(previous, previous.builtin ? { text } : { name, description, text });
+      else presets.push({ id, name, description, text });
     });
     return id;
+  }
+
+  function importSkill(input) {
+    const parsed = parseSkillFile(input);
+    const activate = input?.activate !== false;
+    let outcome;
+    update(({ general }) => {
+      const presets = general.promptPresets;
+      const existing = presets.find(p => p.text === parsed.text);
+      if (existing) {
+        if (activate) general.prompt = existing.text;
+        outcome = { id: existing.id, name: existing.name, existed: true };
+        return;
+      }
+      const names = new Set(presets.map(p => p.name));
+      let name = parsed.name;
+      for (let n = 2; names.has(name); n++) {
+        const suffix = ` (${n})`;
+        name = parsed.name.slice(0, 80 - suffix.length) + suffix;
+      }
+      const id = randomUUID();
+      presets.push({ id, name, description: parsed.description, text: parsed.text });
+      if (activate) general.prompt = parsed.text;
+      outcome = { id, name, existed: false };
+    });
+    return outcome;
   }
 
   function activatePromptPreset(id) {
     update(({ general }) => {
       const preset = general.promptPresets.find(p => p.id === id);
-      if (id !== null && !preset) throw new Error('提示词不存在');
+      if (id !== null && !preset) throw new Error('Skill 不存在');
       general.prompt = preset?.text ?? '';
+      general.defaultSkillInitialized = true;
     });
   }
 
   function deletePromptPreset(id) {
     update(({ general, sessions }) => {
       const index = general.promptPresets.findIndex(p => p.id === id);
-      if (index < 0) throw new Error('提示词不存在');
+      if (index < 0) throw new Error('Skill 不存在');
+      if (general.promptPresets[index].builtin) throw new Error('内置 Skill 不可删除');
       const [deleted] = general.promptPresets.splice(index, 1);
       if (general.prompt === deleted.text) general.prompt = '';
       for (const session of sessions) {
@@ -578,6 +634,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     const settings = {
       prompt: input.prompt ?? data.general.prompt,
       promptPresets: data.general.promptPresets,
+      defaultSkillInitialized: true,
       minReply: replyLimit(input.minReply, '最小回复字数'),
       maxReply: replyLimit(input.maxReply, '最大回复字数'),
       replyLimitMode: (input.replyLimitMode ?? data.general.replyLimitMode) === 'soft' ? 'soft' : 'strict',
@@ -950,7 +1007,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     getPlugins: platform => data.plugins[platform],
     getRemovedBundledPlugins: platform => data.removedBundledPlugins[platform],
     getUndercover: () => data.undercover, roleProfileId, sessionProfileId, newId: randomUUID,
-    savePersona, deletePersona, activatePersona, savePromptPreset, activatePromptPreset, deletePromptPreset, setSessionPrompt,
+    savePersona, deletePersona, activatePersona, savePromptPreset, importSkill, activatePromptPreset, deletePromptPreset, setSessionPrompt,
     saveContext, getRole, saveRole, deleteRole, newSession, getSession, branchSession, editSession,
     getBook, addBook, editBook, deleteBook, setListingFlag, saveSessionDetails,
     referencedImageKeys, referencedAudioKeys, exportBackupData, importBackupData

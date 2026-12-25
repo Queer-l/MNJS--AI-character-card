@@ -572,8 +572,8 @@ function chatTools(session, bgm) {
   const tools = [
     ['session-profile', 'AI 配置', 'M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
       generation?.id === session.id ? 'disabled title="请在本轮生成结束后切换模型"' : 'aria-haspopup="dialog"'],
-    ['session-prompt', '通用提示词', 'M14 3H5v18h14V8zM14 3v5h5M8 12h8M8 16h5',
-      generation?.id === session.id ? 'disabled title="请在本轮生成结束后切换通用提示词"' : 'aria-haspopup="dialog"'],
+    ['session-prompt', '提示词 Skill', 'M14 3H5v18h14V8zM14 3v5h5M8 12h8M8 16h5',
+      generation?.id === session.id ? 'disabled title="请在本轮生成结束后切换 Skill"' : 'aria-haspopup="dialog"'],
     ['drawer-toggle', '记忆管理', 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM3 9h18M10 9v12', `aria-expanded="${chatDrawerOpen}" aria-controls="memory-panel"`],
     ...(bgm ? [['bgm-toggle', '背景音乐', 'M9 18V5l12-2v13M9 18a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0M21 16a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0', `aria-pressed="${bgmState.playing}"`]] : []),
     ['novel-export', '导出小说', 'M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15'],
@@ -711,6 +711,31 @@ function chapterText(text, query) {
   }).join('\n');
 }
 
+const instructionOptions = ['推进事件', '新增人物与设定', '地点转移', '时间变化', '冲突升级', '情绪转折', '埋伏笔', '场景描写'];
+
+function setInstructionMenu(open) {
+  const menu = view.querySelector('#instruction-menu');
+  const toggle = view.querySelector('.instruction-toggle');
+  if (!menu || !toggle || menu.hidden === !open) return;
+  menu.hidden = !open;
+  menu.scrollTop = 0;
+  toggle.setAttribute('aria-expanded', String(open));
+}
+
+function insertInstruction(name) {
+  const input = view.querySelector('#composer textarea');
+  if (!input || input.readOnly || !instructionOptions.includes(name)) return;
+  const insert = name + '：';
+  const start = input.selectionStart ?? input.value.length;
+  const end = input.selectionEnd ?? start;
+  input.value = input.value.slice(0, start) + insert + input.value.slice(end);
+  const caret = start + insert.length;
+  setInstructionMenu(false);
+  input.focus({ preventScroll: true });
+  input.setSelectionRange(caret, caret);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 function chatPage() {
   const session = data.sessions.find(item => item.id === sessionId);
   if (!session) return '';
@@ -738,8 +763,12 @@ function chatPage() {
         <button class="jump-latest" type="button" hidden>↓ 最新消息</button></div>
         <form id="composer" data-id="${session.id}">
           <div class="composer-row">
+            <button type="button" class="instruction-toggle" data-action="instruction-toggle" aria-label="插入指令" aria-haspopup="menu" aria-expanded="false" aria-controls="instruction-menu" ${pending?.text ? 'disabled' : ''}>{}</button>
             <textarea rows="1" name="message" placeholder="写下你的下一句…" aria-label="消息" maxlength="16000" ${pending?.text ? 'readonly' : ''}>${escape(pending?.text ? '' : session.draft)}</textarea>
             ${generation ? '<button type="button" data-action="stop">停止生成</button>' : active ? '<button class="primary">发送</button>' : `<button type="button" data-action="session-profile" data-id="${escape(session.id)}">AI 配置</button>`}
+          </div>
+          <div class="instruction-menu" id="instruction-menu" role="menu" aria-label="指令列表" hidden>
+            ${instructionOptions.map(name => `<button type="button" role="menuitem" data-action="instruction-insert" data-id="${escape(name)}">${escape(name)}：</button>`).join('')}
           </div>
           <div class="composer-controls">
             <span>${!active ? '草稿保存在本地' : 'Enter 发送 · Shift + Enter 换行'}</span>
@@ -1074,21 +1103,25 @@ function minePage() {
         </div>
       </div>
       <div class="settings-card prompt-card">
-        <div class="settings-heading"><div><h2>通用提示词</h2><p>切换全局提示词只影响跟随全局的对话。每段对话可在「＋ → 通用提示词」单独选择。</p></div>
-          <button class="primary" data-action="prompt-new">＋ 新增提示词</button>
+        <div class="settings-heading"><div><h2>系统提示词 Skill</h2><p>选择全局生效的 Skill，或导入外部 SKILL.md / TXT / JSON 文件。每段对话也可在「＋ → 提示词 Skill」单独切换。</p></div>
+          <div class="actions">
+            <button data-action="prompt-import">导入 Skill</button>
+            <button class="primary" data-action="prompt-new">＋ 新建 Skill</button>
+          </div>
         </div>
         ${general.promptPresets.length ? `<div class="profile-list prompt-list">${general.promptPresets.map(preset => {
           const active = preset.text === general.prompt;
           const id = escape(preset.id);
+          const detail = preset.builtin ? '' : (preset.description || `${preset.text.slice(0, 120)}${preset.text.length > 120 ? '…' : ''}`);
           return `<article class="profile${active ? ' selected' : ''}">
             <div class="profile-title"><h3>${escape(preset.name)}</h3>${active ? '<span class="tag enabled">全局使用中</span>' : ''}</div>
-            <div class="profile-details">${escape(preset.text.slice(0, 120))}${preset.text.length > 120 ? '…' : ''}</div>
+            ${detail ? `<div class="profile-details">${escape(detail)}</div>` : ''}
             <div class="profile-actions">
               <button class="${active ? '' : 'primary'}" data-action="${active ? 'prompt-disable' : 'prompt-use'}" data-id="${id}">${active ? '停用' : '使用'}</button>
               <button data-action="prompt-edit" data-id="${id}">编辑</button>
-              <button class="danger" data-action="prompt-delete" data-id="${id}">删除</button>
+              ${preset.builtin ? '' : `<button class="danger" data-action="prompt-delete" data-id="${id}">删除</button>`}
             </div></article>`;
-        }).join('')}</div>` : '<p class="muted">尚未保存提示词。可以分别保存不同的文风、视角或回复规则。</p>'}
+        }).join('')}</div>` : '<p class="muted">尚未保存 Skill。可以新建或导入不同的文风、视角或叙事规则。</p>'}
       </div>
     </section>`;
   } else if (settingsTab === 'models') {
@@ -1327,16 +1360,16 @@ function sessionPromptEditor(id) {
   const global = promptPresets.find(p => p.text === prompt);
   const selected = session.promptPresetId;
   openDialog(`<form data-form="session-prompt" data-id="${escape(id)}">
-    <h2>通用提示词</h2>
+    <h2>提示词 Skill</h2>
     <label>本次对话使用<select name="promptPresetId">
       <option value="global">跟随全局 · ${global ? escape(global.name) : '未启用'}</option>
       <option value="off" ${selected === '' ? 'selected' : ''}>仅此对话停用</option>
       ${promptPresets.map(p => `<option value="preset:${escape(p.id)}" ${selected === p.id ? 'selected' : ''}>${escape(p.name)}</option>`).join('')}
     </select></label>
     <div class="session-prompt-preview" aria-live="polite" tabindex="0"></div>
-    <p class="muted">${promptPresets.length ? '单独选择的预设会替代全局提示词，从下一次发送或重新生成时生效。对话的前置提示词保持不变。' : '还没有保存的提示词，请先到「管理预设」中新增。'}</p>
+    <p class="muted">单独选择的 Skill 会替代全局 Skill，从下一次发送或重新生成时生效。对话的前置提示词保持不变。</p>
     <div class="form-error" role="alert"></div>
-    <footer><button type="button" data-action="prompt-settings">管理预设</button>
+    <footer><button type="button" data-action="prompt-settings">管理 Skill</button>
       <button type="button" data-action="dialog-close">取消</button>
       <button type="submit" class="primary">保存</button></footer>
   </form>`);
@@ -1344,7 +1377,8 @@ function sessionPromptEditor(id) {
   const preview = editor.querySelector('.session-prompt-preview');
   function showPreview() {
     const preset = select.value === 'global' ? global : promptPresets.find(p => 'preset:' + p.id === select.value);
-    preview.textContent = preset?.text || (select.value === 'off' ? '本次对话不使用通用提示词。' : '当前全局未启用通用提示词。');
+    if (preset?.builtin) preview.textContent = preset.name;
+    else preview.textContent = preset?.text || (select.value === 'off' ? '本次对话不使用系统提示词 Skill。' : '当前全局未启用系统提示词 Skill。');
     preview.scrollTop = 0;
   }
   select.addEventListener('change', showPreview);
@@ -1452,16 +1486,38 @@ function applyTypography(element, settings) {
 function promptEditor(preset = {}) {
   const active = preset.text === data.general.prompt;
   openDialog(`<form data-form="prompt-preset" data-id="${escape(preset.id)}">
-    <h2>${preset.id ? '编辑' : '新增'}通用提示词</h2>
-    <label>名称<input name="name" maxlength="80" placeholder="例如：日常对话" value="${escape(preset.name)}" required></label>
-    <label>提示词内容<textarea name="text" rows="10" maxlength="24000" required>${escape(preset.text)}</textarea></label>
-    <p class="muted">${preset.id ? '保存更改会同步更新使用此预设的对话。' : ''}${active ? '当前全局正在使用此预设。' : '保存并使用会将此预设设为全局提示词。'}</p>
+    <h2>${preset.id ? '编辑' : '新建'} Skill</h2>
+    <label>名称<input name="name" maxlength="80" placeholder="例如：古风权谋 / 日常轻喜剧" value="${escape(preset.name)}" ${preset.builtin ? 'readonly' : ''} required></label>
+    ${preset.builtin ? '' : `<label>简介（可选）<input name="description" maxlength="200" placeholder="简短描述这个 Skill 的风格或适用场景" value="${escape(preset.description || '')}"></label>`}
+    <label>Skill 内容<textarea name="text" rows="10" maxlength="24000" required>${escape(preset.text)}</textarea></label>
+    <p class="muted">${preset.id ? '保存更改会同步更新使用此 Skill 的对话。' : ''}${active ? '当前全局正在使用此 Skill。' : '保存并使用会将此 Skill 设为全局系统提示词。'}</p>
     <div class="form-error" role="alert"></div>
     <footer><button type="button" data-action="dialog-close">取消</button>
       ${active ? '' : '<button type="submit">保存</button>'}
       <button class="primary" type="submit" value="use">${active ? '保存更改' : '保存并使用'}</button>
     </footer>
   </form>`);
+}
+
+function importSkillPicker() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.md,.txt,.json';
+  input.addEventListener('change', async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    if (file.size > 256 * 1024) { flash('Skill 文件不能超过 256 KB'); return; }
+    try {
+      const content = await file.text();
+      const result = await call('importSkill', { name: file.name, content, activate: true });
+      await refresh();
+      render();
+      flash(result.existed ? `Skill「${result.name}」已存在，已切换使用` : `已导入并启用 Skill「${result.name}」`);
+    } catch (error) {
+      flash(`导入 Skill 失败：${error.message}`);
+    }
+  });
+  input.click();
 }
 
 function ttsEditor() {
@@ -1501,13 +1557,13 @@ function generalEditor() {
           `<option value="${value}" ${value === general[key] ? 'selected' : ''}>${name}</option>`).join('')}</select></label>`).join('')}
     </div>
     <p class="typography-preview" aria-label="字体预览">文字预览 · 今天想聊点什么？ MNJS</p>
-    <label>通用提示词<select id="prompt-choice">
+    <label>当前系统 Skill<select id="prompt-choice">
       <option value="">不使用</option>
       ${general.promptPresets.map(p => `<option value="${escape(p.id)}" ${p.text === general.prompt ? 'selected' : ''}>${escape(p.name)}</option>`).join('')}
-      <option value="draft" hidden>自定义提示词</option>
+      <option value="draft" hidden>自定义 Skill</option>
     </select></label>
-    <label>提示词内容<textarea name="prompt" rows="6" maxlength="24000">${escape(general.prompt)}</textarea></label>
-    <p class="muted">保存设置后生效。直接修改内容会另存为新提示词，以首行命名。可在「外观与通用」中编辑名称。</p>
+    <label>Skill 内容<textarea name="prompt" rows="6" maxlength="24000">${escape(general.prompt)}</textarea></label>
+    <p class="muted">保存设置后生效。直接修改内容会另存为新 Skill，可在「外观与通用 → 系统提示词 Skill」中管理或导入。</p>
     <div class="reply-limits">
       <label>最小回复字数<input name="minReply" type="number" min="1" max="16000" step="1" value="${general.minReply ?? ''}"></label>
       <label>最大回复字数<input name="maxReply" type="number" min="1" max="16000" step="1" value="${general.maxReply ?? ''}"></label>
@@ -2298,13 +2354,14 @@ const actions = {
   'general-edit': generalEditor,
   'tts-edit': ttsEditor,
   'prompt-new': () => promptEditor(),
+  'prompt-import': importSkillPicker,
   'prompt-edit': id => promptEditor(data.general.promptPresets.find(p => p.id === id)),
-  'prompt-use': async id => { await mutate('activatePromptPreset', id); flash('已切换通用提示词'); },
-  'prompt-disable': async () => { await mutate('activatePromptPreset', null); flash('已停用通用提示词'); },
+  'prompt-use': async id => { await mutate('activatePromptPreset', id); flash('已切换系统 Skill'); },
+  'prompt-disable': async () => { await mutate('activatePromptPreset', null); flash('已停用系统 Skill'); },
   'prompt-delete': id => {
     const preset = data.general.promptPresets.find(p => p.id === id);
     const count = data.sessions.filter(s => s.promptPresetId === id).length;
-    confirmDelete(`删除通用提示词「${preset.name}」？${preset.text === data.general.prompt ? '删除后将停用全局提示词。' : ''}${count ? `单独使用此预设的 ${count} 段对话将改为跟随全局。` : ''}`, 'prompt-remove', id);
+    confirmDelete(`删除 Skill「${preset.name}」？${preset.text === data.general.prompt ? '删除后将停用全局 Skill。' : ''}${count ? `单独使用此 Skill 的 ${count} 段对话将改为跟随全局。` : ''}`, 'prompt-remove', id);
   },
   'prompt-remove': id => mutate('deletePromptPreset', id),
   'context-edit': contextEditor,
@@ -2411,6 +2468,8 @@ const actions = {
     view.querySelector('.page-content').scrollTop = 0;
   },
   'tools-toggle': () => setChatTools(view.querySelector('#chat-tools').hidden),
+  'instruction-toggle': (_id, button) => { setChatTools(false); setInstructionMenu(button.getAttribute('aria-expanded') !== 'true'); },
+  'instruction-insert': name => insertInstruction(name),
   'memory-update': () => call('summarizeNow', sessionId),
   'drawer-toggle': () => {
     setChatTools(false);
@@ -2651,6 +2710,7 @@ document.addEventListener('click', async event => {
   }
   const button = event.target.closest('button');
   if (page === 'chat' && !event.target.closest('.tools-toggle, .bgm-bar, [data-action="bgm-toggle"]')) setChatTools(false);
+  if (page === 'chat' && !event.target.closest('.instruction-menu, .instruction-toggle')) setInstructionMenu(false);
   if (!button || button.disabled) return;
   if (button.dataset.plazaFilter) return filterPlaza(button.dataset.plazaFilter);
   if (button.id === 'plaza-reset') {
@@ -2808,7 +2868,7 @@ editor.addEventListener('submit', async event => {
       const choice = values.promptPresetId;
       const presetId = choice === 'global' ? null : choice === 'off' ? '' : choice.slice('preset:'.length);
       await mutate('setSessionPrompt', id, presetId);
-      flash('已保存这段对话的通用提示词设置');
+      flash('已保存这段对话的 Skill 设置');
     } else if (form.dataset.form === 'session-profile') {
       await mutate('setSessionProfile', id, values.profileId || null, collectChatOptions(values));
       flash('已保存这段对话的 AI 配置');
@@ -2832,7 +2892,7 @@ editor.addEventListener('submit', async event => {
     } else if (form.dataset.form === 'prompt-preset') {
       values.activate = event.submitter?.value === 'use';
       await mutate('savePromptPreset', values);
-      flash(values.activate ? '通用提示词已保存并使用' : '通用提示词已保存');
+      flash(values.activate ? 'Skill 已保存并使用' : 'Skill 已保存');
     } else if (form.dataset.form === 'general' || form.dataset.form === 'tts') {
       await mutate('saveGeneral', values);
       flash(form.dataset.form === 'tts' ? '语音模型已保存' : '通用设置已保存');
@@ -2939,12 +2999,17 @@ view.addEventListener('contextmenu', event => {
 });
 
 view.addEventListener('focusin', event => {
-  if (event.target.name === 'message') setChatTools(false);
+  if (event.target.name === 'message') { setChatTools(false); setInstructionMenu(false); }
 });
 
 view.addEventListener('keydown', event => {
   if (event.key === 'Escape' && readerSettingsOpen) {
     setReaderSettingsOpen(false);
+    return;
+  }
+  if (event.key === 'Escape' && view.querySelector('#instruction-menu:not([hidden])')) {
+    setInstructionMenu(false);
+    view.querySelector('.instruction-toggle')?.focus({ preventScroll: true });
     return;
   }
   if (event.key === 'Escape' && view.querySelector('#chat-tools:not([hidden])')) {
