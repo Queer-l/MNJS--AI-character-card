@@ -40,7 +40,7 @@ function applyBuiltinSkill(skill, content) {
   return skill;
 }
 
-// Node/Electron 同步读取 skills/<dir>/SKILL.md；Android WebView 没有文件系统，由 platform.mjs 异步 fetch。
+// Node/Electron 同步读取 skills/<dir>/SKILL.md；Android WebView 由 platform.mjs 注入构建时打包的 SKILL.md 内容。
 function loadBuiltinSkillsSync() {
   if (typeof process === 'undefined' || typeof process.getBuiltinModule !== 'function') return;
   const fs = process.getBuiltinModule('node:fs');
@@ -53,25 +53,19 @@ function loadBuiltinSkillsSync() {
   });
 }
 
-let browserLoad;
-
-/** 确保所有内置 Skill 已加载；在 WebView 环境下从同目录 skills/<dir>/SKILL.md 拉取。 */
-export function ensureBuiltinSkills() {
-  if (BUILTIN_SKILLS.every(skill => skill.text)) return Promise.resolve(BUILTIN_SKILLS);
-  if (!browserLoad) {
-    browserLoad = Promise.all(BUILTIN_SKILL_DEFS.map((def, index) =>
-      fetch(builtinSkillUrl(def))
-        .then(response => {
-          if (!response.ok) throw new Error(`无法读取内置 Skill（skills/${def.dir}/SKILL.md）`);
-          return response.text();
-        })
-        .then(content => applyBuiltinSkill(BUILTIN_SKILLS[index], content))
-    )).catch(error => { browserLoad = undefined; throw error; });
-  }
-  return browserLoad;
+/**
+ * 注册打包进 WebView 的内置 SKILL.md 内容（按目录名或编号索引）。
+ * @param {Record<string, string> | [string, string][]} files
+ */
+export function registerBuiltinSkills(files) {
+  const map = new Map(Array.isArray(files) ? files : Object.entries(files || {}));
+  BUILTIN_SKILL_DEFS.forEach((def, index) => {
+    const content = map.get(def.dir) ?? map.get(def.id);
+    if (typeof content !== 'string') throw new Error(`缺少内置 Skill：skills/${def.dir}/SKILL.md`);
+    applyBuiltinSkill(BUILTIN_SKILLS[index], content);
+  });
+  return BUILTIN_SKILLS;
 }
-
-export const ensureBuiltinDefaultSkill = ensureBuiltinSkills;
 
 loadBuiltinSkillsSync();
 

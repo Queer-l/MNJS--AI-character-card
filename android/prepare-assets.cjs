@@ -14,6 +14,14 @@ const pluginDirectory = path.join(shared, 'web', 'plugins', 'android');
 const plugins = fs.readdirSync(pluginDirectory).filter(name => name.endsWith('.json'))
   .map(name => JSON.parse(fs.readFileSync(path.join(pluginDirectory, name), 'utf8')));
 fs.writeFileSync(path.join(web, 'core', 'android-plugins.mjs'), 'export default ' + JSON.stringify(plugins) + ';\n');
+// Android WebView 没有文件系统且 CSP 禁止网络请求，启动所需的内置 SKILL.md 在构建时打包成模块。
+const skillDefs = [...fs.readFileSync(path.join(shared, 'core', 'skills.mjs'), 'utf8')
+  .matchAll(/\{\s*id:\s*'([^']+)',\s*dir:\s*'([^']+)'/g)].map(([, id, dir]) => ({ id, dir }));
+if (!skillDefs.length) throw new Error('Missing built-in skill definitions.');
+const builtinSkillFiles = Object.fromEntries(skillDefs.map(({ dir }) => [
+  dir, fs.readFileSync(path.join(shared, 'core', 'skills', dir, 'SKILL.md'), 'utf8')
+]));
+fs.writeFileSync(path.join(web, 'core', 'android-skills.mjs'), 'export default ' + JSON.stringify(builtinSkillFiles) + ';\n');
 for (const name of ['mobile.css', 'platform.mjs']) {
   fs.copyFileSync(path.join(__dirname, 'web', name), path.join(web, name));
 }
