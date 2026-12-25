@@ -6,8 +6,8 @@
   <title>MNJS 模拟角色 · AI 角色对话与小说创作</title>
   <meta name="description" content="用 MNJS 创建角色，探索故事分支，把对话整理成电子书。支持 Windows 和 Android。">
   <link rel="icon" href="assets/mnjs-icon.svg">
-  <link rel="stylesheet" href="style.css?v=8">
-  <script defer src="page.js?v=6"></script>
+  <link rel="stylesheet" href="style.css?v=9">
+  <script defer src="page.js?v=7"></script>
 </head>
 <body id="top">
 <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -22,7 +22,7 @@
   <div class="wrap bar">
     <a class="brand" href="#top"><img src="assets/mnjs-icon.svg" alt="" width="36" height="36">MNJS <span>模拟角色</span></a>
     <nav id="links" aria-label="主导航">
-      <a href="#demo">实机截图</a><a href="#highlights">功能亮点</a><a href="#preview">视频演示</a><a href="#faq">常见问题</a>
+      <a href="#demo">实机截图</a><a href="#whats-new">版本更新</a><a href="#highlights">功能亮点</a><a href="#preview">视频演示</a><a href="#faq">常见问题</a>
     </nav>
     <div class="actions">
       <a class="icon" href="https://github.com/Queer-l/MNJS--AI-character-card" aria-label="GitHub 项目" title="GitHub 项目">
@@ -53,6 +53,26 @@
         <button class="screen" aria-label="放大当前截图"><img id="shot" src="assets/cards.png?v=4" width="1250" height="890" alt="角色卡 · Windows 暖纸浅色主题实机截图"></button>
         <p class="caption">Windows 版实机截图 · 暖纸浅色主题 · 点击图片放大</p>
         <dialog aria-label="实机截图大图"><button aria-label="关闭大图">×</button><img alt=""></dialog>
+      </div>
+    </div>
+  </section>
+  <section class="block" id="whats-new">
+    <div class="wrap">
+      <small>版本更新</small>
+      <h2>v0.5.2 新内容</h2>
+      <div class="updates">
+        <article class="update-card">
+          <h3>文风 Skill 系统</h3>
+          <p>内置言情、科幻、写实、恐怖、悬疑、古风 6 套文风 Skill，可新建、编辑、按对话单独切换，也支持导入外部 SKILL.md、TXT 或 JSON 文件。旧版通用提示词会自动迁移为一套 Skill。</p>
+        </article>
+        <article class="update-card">
+          <h3>输入框指令按钮 <code>{}</code></h3>
+          <p>输入框左侧新增指令按钮，点击后向上展开选择框，一键在光标处插入「推进事件：」「新增人物与设定：」「地点转移：」「时间变化：」等指令前缀，由你补充细节后再发送。</p>
+        </article>
+        <article class="update-card">
+          <h3>1M 上下文智能压缩</h3>
+          <p>上下文接近窗口 70% 时后台自动整理长期、短期、场景与人物关系记忆，前台对话不中断；静态提示词优先排列，尽量保持历史前缀稳定以提升缓存命中率。</p>
+        </article>
       </div>
     </div>
   </section>
@@ -107,6 +127,7 @@
     <details><summary>使用 AI 功能需要付费吗？</summary><p>应用可免费下载。AI 对话和绘图需要自行配置模型服务，费用由服务商决定。进入「设置 → 模型配置」，填写接口地址、模型名称和 API Key，测试连接后启用。</p></details>
     <details><summary>可以把 MNJS 用于商业项目吗？</summary><p>MNJS 采用 <a href="https://polyformproject.org/licenses/noncommercial/1.0.0">PolyForm Noncommercial 1.0.0 ↗</a>，允许非商业使用、修改和分享。用于商业产品或收费服务前，请先取得单独授权。角色卡、素材和第三方依赖按各自的授权条款使用。</p></details>
     <details><summary>第一次打开，为什么没有角色？</summary><p>安装包不附带角色卡。前往「应用广场」创建角色，或从 <a href="https://github.com/Queer-l/MNJS--AI-character-card/tree/main/cards/characters">角色卡目录 ↗</a> 下载 PNG 原文件再导入。截图会丢失角色设定。</p></details>
+    <details><summary>什么是文风 Skill？怎么导入自己的文风？</summary><p>系统提示词以 Skill 形式管理。打开「设置 → 外观与通用 → 系统提示词 Skill」即可在「言情文风」「科幻文风」「写实文风」「恐怖文风」「悬疑文风」「古风文风」之间切换，或点击「导入 Skill」选择本地 SKILL.md、TXT、JSON 文件；也可以新建和编辑自己的文风。</p></details>
     <details><summary>我的对话和作品保存在哪里？</summary><p>角色卡、对话、书架和画廊保存在本机。使用在线模型时，相关对话内容、提示词或参考图会发送给你配置的服务商。更换设备前请先导出备份。</p></details>
   </section>
 </main>

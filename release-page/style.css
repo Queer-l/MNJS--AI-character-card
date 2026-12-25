@@ -58,6 +58,11 @@ h2{font-size:clamp(28px,3.4vw,44px);letter-spacing:-.035em;line-height:1.35;marg
 .block p{line-height:1.95;color:var(--sub)}
 .tint{background:var(--tint)}
 video{display:block;max-height:72vh;width:min(90%,900px);margin:auto;border-radius:18px;background:#0e1816;box-shadow:0 18px 38px #0a312723}
+.updates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;text-align:left}
+.update-card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:24px;box-shadow:0 8px 22px #153c340c}
+.update-card h3{margin:0 0 10px;font-size:20px;letter-spacing:-.02em}
+.update-card p{font-size:14.5px;line-height:1.85;color:var(--sub)}
+.update-card code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--green);background:var(--tint);border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:.92em}
 .downloads{justify-content:center;gap:18px}
 .downloads a{background:var(--panel);border:1px solid var(--line);border-radius:18px;gap:20px;text-align:left;width:min(100%,330px);padding:22px 26px;transition:.2s}
 .downloads span{flex:1;font-size:19px;font-weight:650}
@@ -102,6 +107,8 @@ footer .brand{margin-right:auto;font-size:17px}
   dialog button{position:fixed;top:12px;right:12px}
   .block{padding-block:62px}
   h2{margin-bottom:26px;font-size:26px}
+  .updates{grid-template-columns:1fr;gap:14px}
+  .update-card{padding:20px}
   .downloads{flex-direction:column}
   footer.bar{height:auto;flex-wrap:wrap;gap:14px;padding:22px 0;font-size:13px}
   footer #feedback{order:1;width:100%;text-align:center}
