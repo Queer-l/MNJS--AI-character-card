@@ -7,7 +7,7 @@
   <meta name="description" content="在 MNJS 创建 AI 角色，写出多种故事结局，或邀请角色住进溪木镇，一起探索主线、经营农场、相约玩游戏。支持 Windows 和 Android。">
   <link rel="icon" href="assets/mnjs-icon.svg">
   <link rel="stylesheet" href="style.css?v=11">
-  <script defer src="page.js?v=10"></script>
+  <script defer src="page.js?v=11"></script>
 </head>
 <body id="top">
 <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -38,7 +38,7 @@
   <section class="hero">
     <div class="wrap">
       <h1>与角色对话，<em>写下你的故事<svg viewBox="0 0 380 19" preserveAspectRatio="none" aria-hidden="true"><path d="M4 15Q153 -4 374 11Q199 5 65 18" fill="currentColor" stroke-width="3"/></svg></em></h1>
-      <p>从一句对话写出不同结局，或邀请喜欢的角色，搬到溪木镇做邻居。</p>
+      <p>从一句对话写出不同结局，或和喜欢的角色一起搬到溪木镇。</p>
       <div class="ctas">
         <a class="primary" href="#download"><svg><use href="#down"/></svg>免费下载</a>
         <a class="secondary" href="#preview"><svg><use href="#play"/></svg>观看演示</a>
@@ -48,7 +48,7 @@
           <button aria-pressed="true" data-shot="cards" data-caption="角色卡 · 明日方舟与鸣潮角色示例，角色需自行导入" data-alt="角色卡 · 明日方舟与鸣潮角色示例 · Windows 暖纸浅色主题实机截图">角色卡</button>
           <button aria-pressed="false" data-shot="plaza" data-caption="应用广场 · 创作、阅读与游戏">应用广场</button>
           <button aria-pressed="false" data-shot="studio" data-caption="绘图工作台 · 角色立绘示例">绘图工作台</button>
-          <button aria-pressed="false" data-shot="town" data-caption="大世界开发版 · 溪木镇演示存档" data-alt="溪木镇喷泉广场，居民用对话气泡相约去书屋玩游戏">大世界</button>
+          <button aria-pressed="false" data-shot="town" data-caption="大世界 · 溪木镇演示存档" data-alt="溪木镇喷泉广场，居民用对话气泡相约去书屋玩游戏">大世界</button>
         </div>
         <button class="screen" aria-label="放大当前截图"><img id="shot" src="assets/cards.png?v=7" width="1250" height="890" alt="角色卡 · 明日方舟与鸣潮角色示例 · Windows 暖纸浅色主题实机截图" fetchpriority="high"></button>
         <p class="caption" aria-live="polite">角色卡 · 明日方舟与鸣潮角色示例，角色需自行导入 · Windows 实机截图 · 点击放大</p>
@@ -70,11 +70,11 @@
       <button class="poster-arrow" aria-label="下一张海报"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
     </div>
     <div class="poster-stage">
-      <button data-position="current"><img loading="lazy" draggable="false" src="assets/poster-chat.png?v=2" alt="角色对话 · 从任意消息分出新对话，保留原剧情"></button>
-      <button data-position="next"><img loading="lazy" draggable="false" src="assets/poster-art.png?v=2" alt="AI 绘图 · 生成剧情插画，或在绘图工作台绘制立绘"></button>
-      <button data-position="hidden"><img loading="lazy" draggable="false" src="assets/poster-api.png?v=2" alt="模型配置 · 连接自选的模型服务"></button>
-      <button data-position="hidden"><img loading="lazy" draggable="false" src="assets/poster-plugins.png?v=2" alt="应用广场 · 体验预装插件或导入第三方插件"></button>
-      <button data-position="prev"><img loading="lazy" draggable="false" src="assets/poster-town.png" alt="大世界开发版 · 邀请角色入住溪木镇，体验居民日常、主线任务和小屋游戏"></button>
+      <button data-position="current"><img loading="lazy" draggable="false" src="assets/poster-chat.png?v=053" alt="角色对话 · 从任意消息分出新对话，保留原剧情"></button>
+      <button data-position="next"><img loading="lazy" draggable="false" src="assets/poster-art.png?v=053" alt="AI 绘图 · 生成剧情插画，或在绘图工作台绘制立绘"></button>
+      <button data-position="hidden"><img loading="lazy" draggable="false" src="assets/poster-api.png?v=053" alt="模型配置 · 连接自选的模型服务"></button>
+      <button data-position="hidden"><img loading="lazy" draggable="false" src="assets/poster-plugins.png?v=053" alt="应用广场 · 体验预装插件或导入第三方插件"></button>
+      <button data-position="prev"><img loading="lazy" draggable="false" src="assets/poster-town.png?v=053" alt="大世界 · 邀请角色入住溪木镇，体验居民日常、主线任务和小屋游戏"></button>
     </div>
     <div class="poster-hint"><span aria-live="polite" aria-atomic="true">1 / 5</span>左右滑动切换 · 点击海报放大</div>
   </section>
@@ -105,7 +105,7 @@
   </section>
   <section id="faq" class="block wrap">
     <h2>常见问题</h2>
-    <details open><summary>大世界可以离线玩吗？怎么开启 AI 主线？</summary><p>开发版默认使用「离线生活」，可以探索地图、钓鱼、种田、发布委托和玩小屋游戏。要开启主线，先让至少一位居民入住，在「世界 → 模型与消耗」选择可用模型和「自主规划与交谈」，填写「主线剧情引导」并保存。居民和主线共用本世界的请求额度。手动更新成功后会保留完成记录，替换未完成任务，重新计算七天周期。</p></details>
+    <details open><summary>大世界可以离线玩吗？怎么开启 AI 主线？</summary><p>进入大世界后默认使用「离线生活」，可以探索地图、钓鱼、种田、发布委托和玩小屋游戏。要开启主线，先让至少一位居民入住，在「世界 → 模型与消耗」选择可用模型和「自主规划与交谈」，填写「主线剧情引导」并保存。每期至少 10 个任务，满足条件就能继续。剧情每 7 个游戏日自动更新，和居民共用本世界的请求额度。手动更新成功后会保留完成记录，替换未完成任务，重新计算七天周期。</p></details>
     <details><summary>下载后怎么安装？</summary><p>Windows 请完整解压 ZIP，打开 MNJS 文件夹后运行 MNJS.exe。安卓请在 Android 12 或以上系统安装 APK，并保持系统 WebView 为较新版本。</p></details>
     <details><summary>使用 AI 功能需要付费吗？</summary><p>应用可免费下载。AI 对话和绘图需要自行配置模型服务，费用由服务商决定。进入「设置 → 模型配置」，填写接口地址、模型名称和 API Key，测试连接后启用。</p></details>
     <details><summary>可以把 MNJS 用于商业项目吗？</summary><p>MNJS 采用 <a href="https://polyformproject.org/licenses/noncommercial/1.0.0">PolyForm Noncommercial 1.0.0 ↗</a>，允许非商业使用、修改和分享。用于商业产品或收费服务前，请先取得单独授权。角色卡、素材和第三方依赖按各自的授权条款使用。</p></details>
