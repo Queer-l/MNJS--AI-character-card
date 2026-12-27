@@ -19,7 +19,7 @@ function setup(options = {}) {
         return {result:job.promise, cancel:()=>{job.cancelled=true;}};
       }
       delta?.('正');
-      return {result:Promise.resolve(JSON.stringify({reply:'正文'+calls.length}))};
+      return {result:Promise.resolve('正文'+calls.length)};
     }
   });
   workspace.register((name, fn)=>{api[name]=fn;});
@@ -40,7 +40,9 @@ test('前台只请求正文，上下文达到 70% 阈值后独立压缩，忙时
   // contextWindow=4000 => 70% 阈值 = 2800 tokens；每轮约 600 中文字符 ≈ 720 tokens，4 轮后超过 2800 触发自动压缩
   const {api,id,send,chat,jobs,calls,events,finish}=setup({recentRounds:1,contextWindow:4000});
   for(let i=1;i<=4;i++) await send('第'+i+'轮'+'测'.repeat(600));
-  assert.deepEqual(calls[0].outputSchema.required,['reply']);
+  assert.equal(calls[0].schemaType,'none');
+  assert.equal(calls[0].plainReply,true);
+  assert.equal(calls[0].outputSchema,undefined);
   assert.equal(calls[3].messages.length,7);
   assert.deepEqual(events.slice(-3).map(e=>e.type),['delta','done','memory']);
   assert.equal(calls[4].stream,false);
@@ -57,7 +59,7 @@ test('前台只请求正文，上下文达到 70% 阈值后独立压缩，忙时
   await send('第六轮');
   // 阶梯窗口锚定在 covered - 2*recentRounds = 6：保留第 4 轮（2 条）+ 第 5 轮（2 条）+ 第 6 轮输入（1 条）= 5 条
   assert.equal(calls.at(-1).messages.length,5);
-  assert.match(calls.at(-1).system,/长0/);
+  assert.match(calls.at(-1).messages.at(-1).text,/长0/);
   const branch=api.branchSession(id,9);
   assert.equal(api.load().sessions.find(s=>s.id===branch).longSummary,'长0');
   api.summarizeNow(id);
@@ -78,10 +80,15 @@ test('默认 1M 上下文在未达 70% 阈值前不会频繁压缩，且压缩�
   await finish(0);
   await send('第七轮');
   const firstAfter = calls.at(-1).messages.map(m => m.text);
+  const firstSystem = calls.at(-1).system;
   await send('第八轮');
   const secondAfter = calls.at(-1).messages.map(m => m.text);
-  // 第八轮的历史前缀与第七轮完全一致（追加而非滑动踢出头部）
-  assert.deepEqual(secondAfter.slice(0, firstAfter.length), firstAfter);
+  // 记忆只出现在末尾本轮参考。系统提示词和已保存历史仍保持相同前缀（追加而非滑动踢出头部）。
+  assert.equal(calls.at(-1).system, firstSystem);
+  assert.equal(secondAfter.length, firstAfter.length + 2);
+  assert.deepEqual(secondAfter.slice(0, firstAfter.length - 1), firstAfter.slice(0, -1));
+  assert.match(firstAfter.at(-1), /长0/);
+  assert.match(secondAfter.at(-1), /长0/);
 });
 
 test('切换模型只取消当前对话的旧总结，迟到的结果不会写入', async () => {
@@ -139,7 +146,7 @@ test('关闭自动总结、零保留轮次、失败重试和手动编辑',async(
   api.saveContext(id,'longSummary','用户更正');
   await send('第三轮');
   assert.equal(calls.at(-1).messages.length,1);
-  assert.match(calls.at(-1).system,/用户更正/);
+  assert.match(calls.at(-1).messages.at(-1).text,/用户更正/);
   api.summarizeNow(id);
   api.saveContext(id,'shortSummary','手动保存');
   await finish(2);
@@ -153,7 +160,7 @@ test('重生成和切换候选不会混入另一条剧情的异步总结',async(
   const firstText = '甲'.repeat(2500);
   await send(firstText); await finish();
   api.regenerate(id,1,'乙'.repeat(2500)); await tick();
-  assert.doesNotMatch(calls[2].system,/长0/);
+  assert.doesNotMatch(calls[2].messages.at(-1).text,/长0/);
   await finish(1);
   api.selectReply(id,1,0);
   assert.equal(chat().longSummary,'长0');
@@ -201,7 +208,7 @@ test('真实桌面协议解析在 SSE 结束前发出正文，后台请求只接
   t.mock.method(globalThis,'fetch',async (_url,options)=>{
     const body=JSON.parse(options.body);
     if(body.stream){
-      assert.deepEqual(body.response_format.json_schema.schema.required,['reply']);
+      assert.equal(body.response_format,undefined);
       return new Response(stream,{headers:{'content-type':'text/event-stream'}});
     }
     assert.deepEqual(body.response_format.json_schema.schema.required,['shortSummary','longSummary']);
@@ -209,15 +216,15 @@ test('真实桌面协议解析在 SSE 结束前发出正文，后台请求只接
   });
   const config={format:'chat',url:'https://example.invalid',model:'test',messages:[]};
   const seen=[];
-  const req=modelRequest(config,5000,value=>seen.push(value));
+  const req=modelRequest({...config,plainReply:true,schemaType:'none'},5000,value=>seen.push(value));
   const emit=content=>writer.enqueue(new TextEncoder().encode('data: '+JSON.stringify({choices:[{delta:{content}}]})+'\n\n'));
-  emit('{"reply":"早');
+  emit('早');
   await tick();
   assert.deepEqual(seen,['早']);
-  emit('安"}');
+  emit('安');
   writer.enqueue(new TextEncoder().encode('data: [DONE]\n\n'));
   writer.close();
-  assert.equal(await req.result,'{"reply":"早安"}');
+  assert.equal(await req.result,'早安');
   const raw=await modelRequest({...config,schemaType:'memory',stream:false},5000).result;
   assert.equal(JSON.parse(raw).longSummary,'长');
 });
@@ -231,7 +238,7 @@ test('旧版总结兼容，已整理轮次不再次发送，关闭自动压缩�
   });
   await send('新'.repeat(2500));
   assert.equal(calls[0].messages.length,1);
-  assert.match(calls[0].system,/旧事实/);
+  assert.match(calls[0].messages.at(-1).text,/旧事实/);
   assert.equal(JSON.parse(calls[1].messages[0].text).turns.length,1);
   api.saveGeneral({autoCompact:false});
   await finish();

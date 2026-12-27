@@ -27,7 +27,7 @@ public final class ModelEngine {
     private static void run(Object config) throws Exception {
         var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(12))
             .followRedirects(HttpClient.Redirect.NEVER).build();
-        int level = 0;
+        int level = ModelProtocol.initialLevel(config);
         while (true) {
             var model = ModelProtocol.request(config, level);
             var request = HttpRequest.newBuilder(URI.create(model.url()))

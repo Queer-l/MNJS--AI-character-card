@@ -66,7 +66,7 @@ public final class MainActivity extends Activity {
                         if (path.matches("/bgm/(mist|piano|rain)\\.mp3")) {
                             return resource("audio/mpeg", null, getAssets().open("web" + path));
                         }
-                        if ("/battle-meadow.png".equals(path)) {
+                        if ("/battle-meadow.png".equals(path) || path.matches("/town-sprites/[a-z]+\\.png")) {
                             return resource("image/png", null, getAssets().open("web" + path));
                         }
                         if (path.matches("/plugins/images/[a-z-]+\\.png")) {
@@ -77,8 +77,10 @@ public final class MainActivity extends Activity {
                         }
                         String mime = switch (path) {
                             case "/index.html" -> "text/html";
-                            case "/style.css", "/mobile.css" -> "text/css";
-                            case "/launch.js", "/reading.js", "/art-ui.js", "/ui.js", "/platform.mjs",
+                            case "/style.css", "/mobile.css", "/town.css", "/town-story.css", "/town-shop.css", "/town-fishing.css", "/town-farm.css", "/town-games.css" -> "text/css";
+                            case "/launch.js", "/reading.js", "/art-pixels.js", "/art-ui.js", "/ui.js", "/platform.mjs",
+                                 "/town-map.js", "/town-art.js", "/town-home.js", "/town-games.js", "/town.js",
+                                 "/town-pixels.js", "/town-life.js", "/town-story.js", "/town-panel.js", "/town-market.js", "/town-shop.js", "/town-fishing.js", "/town-farm.js",
                                  "/plugins/games/roulette-tree.js",
                                  "/plugins/games/roulette-ui.js", "/plugins/games/werewolf-ui.js",
                                  "/plugins/games/battle-ui.js", "/plugins/games/undercover-ui.js",

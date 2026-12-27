@@ -1,3 +1,4 @@
+import { registerTable } from './game-table.mjs';
 import { requestStructuredOutput, integer, objectSchema, stringSchema } from './model-output.mjs';
 
 // 界面和每个角色只接收各自可见的信息，完整对局保存在本机。
@@ -310,37 +311,22 @@ async function vote(game, target, ask) {
 
 export function registerWerewolf(handle, deps) {
   const { store } = deps;
-  let busy = false;
-  const save = game => {
-    game.token = store.newId();
-    store.update(next => { next.werewolf = game; });
-    return publicGame(game);
-  };
-  handle('loadWerewolf', () => publicGame(store.getWerewolf()));
-  handle('startWerewolf', (ids, useModel, token, mode = 'economy') => {
-    if (busy || (store.getWerewolf()?.token ?? null) !== token) throw new Error('对局已更新，请重新进入狼人杀');
+  registerTable(handle, deps, 'Werewolf', { publicGame, start, play });
+  function start(ids, useModel, mode = 'economy') {
     if (!Array.isArray(ids) || !ids.length || ids.length > 5 || new Set(ids).size !== ids.length) {
       throw new Error('请邀请 1 至 5 张不同的角色卡');
     }
     if (!['economy', 'immersive'].includes(mode)) throw new Error('无效的狼人杀模式');
     if (useModel && !ids.some(id => store.roleProfileId(id))) store.requestProfile();
-    return save(createGame(ids.map(store.getRole), useModel === true, useModel ? mode : 'economy'));
-  });
-  handle('playWerewolf', async (token, number, speech = '') => {
-    const game = structuredClone(store.getWerewolf());
-    if (!game || game.winner || game.token !== token || busy) throw new Error('对局状态已变化，请重新进入狼人杀');
+    return createGame(ids.map(store.getRole), useModel === true, useModel ? mode : 'economy');
+  }
+  async function play(game, number, speech) {
     const choices = options(game);
     const target = choices.find(p => p.number === number);
     if (!target && (number !== 0 || (game.phase === 'night' && choices.length))) throw new Error('请选择有效的行动目标');
-    busy = true;
-    try {
-      game.fallback = false;
-      const ask = individualRequests(game, deps);
-      if (game.phase === 'night') await night(game, target, ask);
-      else if (game.phase === 'speak') await discussion(game, target, speech, deps, ask);
-      else await vote(game, target, ask);
-      if (store.getWerewolf()?.token !== token) throw new Error('对局已重置');
-      return save(game);
-    } finally { busy = false; }
-  });
+    const ask = individualRequests(game, deps);
+    if (game.phase === 'night') await night(game, target, ask);
+    else if (game.phase === 'speak') await discussion(game, target, speech, deps, ask);
+    else await vote(game, target, ask);
+  }
 }

@@ -12,6 +12,25 @@ npm ci
 npm start
 ```
 
+Windows 下也可以在资源管理器里双击 `start.cmd` 启动项目，便携包中的同名脚本会启动随包提供的 `MNJS.exe`。启动器会清除 Electron 终端可能注入的 `ELECTRON_RUN_AS_NODE`，避免 Electron 被当作普通 Node.js 运行。
+
+### 启动时以 `0x80000003` 退出
+
+如果 `npm start` 或 `start.cmd` 在进入应用代码前以 `0x80000003` 退出，请先检查 Electron 运行文件是否被工作区继承了“低完整性”标记：
+
+```powershell
+icacls ".\node_modules\electron\dist\electron.exe"
+```
+
+输出里出现 `Mandatory Label\Low Mandatory Level` 时，在普通 PowerShell 中恢复为正常的中等完整性标记，然后重新运行启动命令：
+
+```powershell
+icacls ".\node_modules\electron\dist" /setintegritylevel "(OI)(CI)M" /T
+npm start
+```
+
+新解压的便携包如果在同样的目录权限下也出现此错误，可对解压出来的 `MNJS` 文件夹执行相同操作（把路径换成 `.\MNJS`，不要对父目录执行）。无需删除工作区数据。
+
 运行语法检查（覆盖 `desktop/src/`、`shared/core/` 与 `shared/web/`）：
 
 ```powershell

@@ -4,7 +4,9 @@
  * 会话记录、书架小说，以及工作区备份导入导出与资源引用追踪。
  */
 import { readRouletteBackup, readRouletteLibrary } from './roulette-data.mjs';
+import { readTown, pixelSetting } from './town.mjs';
 import { narrativeFields, numericFields } from './narrative.mjs';
+import { addUsage } from './model-usage.mjs';
 import { BUILTIN_SKILLS, parseSkillFile, isBuiltinSkillId } from './skills.mjs';
 
 const formats = Object.freeze({ chat: '/chat/completions', responses: '/responses', anthropic: '/messages' });
@@ -246,11 +248,16 @@ function endpoint(format, address, full) {
 const chatOptionValues = {
   ...Object.fromEntries(Object.entries(narrativeFields).map(([key,[,choices]]) => [key, Object.keys(choices)])),
   reasoningEffort: ['auto', 'none', 'low', 'medium', 'high'],
-  replyFormat: ['json', 'text'],
   showStats: ['off', 'on']
 };
 
-// 缺省项在对话中继承所选模型的设置，模型未设置时沿用旧版行为。
+// 按接口域名或模型 ID 识别，避免把用户自取的配置名称当成模型。
+function isDeepSeek(profile) {
+  return /^https?:\/\/api\.deepseek\.com(?::\d+)?(?:\/|$)/i.test(profile?.url ?? profile?.address ?? '') ||
+    /(?:^|[/:._-])deepseek(?:$|[/:._-])/i.test(profile?.model ?? '');
+}
+
+// 缺省项在对话中继承所选模型的设置。
 export function readChatOptions(input = {}) {
   const options = {};
   for (const [key, allowed] of Object.entries(chatOptionValues)) {
@@ -276,6 +283,10 @@ export function readChatOptions(input = {}) {
 
 // 旧会话没有 profileId。显式 null 表示跟随全局，重启或恢复备份时不能重新绑定。
 function normalizeProfiles({ profiles, roles, sessions }) {
+  // 旧版把回复格式存进模型配置。现在由各业务入口选择，保留其余配置和历史统计。
+  for (const profile of profiles) {
+    if (profile.chatOptions) delete profile.chatOptions.replyFormat;
+  }
   const valid = new Set(profiles.map(profile => profile.id));
   const legacy = new Map();
   for (const role of roles) {
@@ -309,6 +320,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   data.books ??= [];
   data.roulette = { ...readRouletteLibrary(data.roulette), simulations: data.roulette?.simulations ?? [] };
   data.personas ??= [];
+  data.towns = (data.towns ?? []).map(w=>readTown(w,data.roles));
   data.plugins = {
     android: Array.isArray(data.plugins?.android) ? data.plugins.android : [],
     pc: Array.isArray(data.plugins?.pc) ? data.plugins.pc : []
@@ -366,9 +378,25 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     if (getSession(id).draft !== text) saveActivity(id, { draft: text });
   }
 
+  // 用量跟随下一次业务提交落盘。无后续写入的调用（如连接测试）合并单独保存。
+  let usageTimer;
+  function recordProfileUsage(id, sample) {
+    const profile = data.profiles.find(p => p.id === id);
+    if (!profile) return;
+    profile.usage = addUsage(profile.usage, sample);
+    usageTimer ??= setTimeout(() => {
+      try { flushUsage(); } catch { usageTimer = undefined; } // 下一次工作区写入仍会携带计数
+    }, 250);
+    return profile.usage;
+  }
+  function flushUsage() {
+    if (usageTimer != null) commit({ ...data });
+  }
   function commit(next) {
     if (drafts.size) next.draftEpoch = randomUUID();
     storage.write(JSON.stringify(next));
+    clearTimeout(usageTimer);
+    usageTimer = undefined;
     data = next;
     if (drafts.size) {
       drafts.clear();
@@ -392,7 +420,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
 
   function snapshot() {
     const { ttsSecret, ...generalPublic } = data.general;
-    const { roulette, werewolf, undercover, plugins, removedBundledPlugins, ...workspace } = data;
+    const { roulette, werewolf, undercover, townGames, townPlots, plugins, removedBundledPlugins, ...workspace } = data;
     return {
       ...workspace,
       artProfiles: data.artProfiles.map(({ secret, ...profile }) => profile),
@@ -454,6 +482,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     }
     const secret = key ? encryption.encrypt(key) : previous.secret;
     const profile = { id: previous?.id ?? randomUUID(), name, model, format, address, full, url, secret, chatOptions };
+    if (previous?.usage) profile.usage = previous.usage;
     update(next => {
       if (previous) next.profiles[next.profiles.findIndex(item => item.id === profile.id)] = profile;
       else next.profiles.push(profile);
@@ -466,7 +495,8 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     let key;
     try { key = encryption.decrypt(secret); }
     catch { throw new Error('无法读取 API Key，请编辑配置并重新填写'); }
-    return { format, model, url, key };
+    const preferJsonObject = format === 'chat' && isDeepSeek({ model, url });
+    return { format, model, url, key, profileId:id, preferJsonObject };
   }
 
   function roleProfileId(roleId) {
@@ -733,6 +763,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     const persona = {
       id: previous?.id ?? randomUUID(),
       name: field(input.name, '人设名称', 60),
+      pixel: pixelSetting(input.pixel ?? previous?.pixel),
       description: field(input.description, '人设设定', 6000)
     };
     update(next => {
@@ -787,6 +818,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     const role = {
       id: previous?.id ?? randomUUID(),
       name: field(input.name, '角色名称', 60),
+      pixel: pixelSetting(input.pixel ?? previous?.pixel),
       // 仅旧版游戏仍需读取原有绑定。
       ...(previous?.profileId ? { profileId: previous.profileId } : {}),
       description: field(input.description ?? '', '角色简介', 500, false),
@@ -819,6 +851,8 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     if (!role) return;
     update(next => {
       next.roles = next.roles.filter(item => item.id !== id);
+      next.towns = next.towns.map(w=>readTown(w,next.roles));
+      if (next.townGames) next.townGames = next.townGames.filter(t=>!t.game.players.some(p=>p.cardId===id));
       if (role.source?.id && !next.deletedRoleSources.includes(role.source.id)) {
         next.deletedRoleSources.push(role.source.id);
       }
@@ -847,6 +881,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       const role = getRole(roleId);
       const character = structuredClone(role);
       delete character.profileId;
+      delete character.pixel;
       const gIndex = Number(options?.greetingIndex ?? 0);
       if (Number.isInteger(gIndex) && gIndex > 0 && character.alternateGreetings?.[gIndex - 1]) {
         character.greeting = character.alternateGreetings[gIndex - 1];
@@ -856,7 +891,10 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     const personaId = options?.personaId !== undefined ? options.personaId : data.activePersonaId;
     if (personaId) {
       const persona = data.personas.find(item => item.id === personaId);
-      if (persona) session.persona = structuredClone(persona);
+      if (persona) {
+        session.persona = structuredClone(persona);
+        delete session.persona.pixel;
+      }
     }
     update(next => next.sessions.unshift(session));
     return session.id;
@@ -887,6 +925,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       exportedAt: new Date().toISOString(),
       general: generalPublic,
       personas: structuredClone(data.personas),
+      towns: structuredClone(data.towns),
       activePersonaId: data.activePersonaId,
       roles: structuredClone(data.roles),
       gallery: structuredClone(data.gallery),
@@ -908,8 +947,19 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       if (mode === 'replace') {
         delete next.werewolf;
         delete next.undercover;
+        delete next.townGames;
+        delete next.townPlots;
       }
       if (Array.isArray(backup.roles)) next.roles = mergeById(next.roles, backup.roles);
+      if (mode === 'replace') next.towns = [];
+      if (Array.isArray(backup.towns)) {
+        const worlds = backup.towns.map(w=>readTown(w,next.roles));
+        // 恢复存档后由玩家重新开启联网，避免自动将剧情发送到另一台设备的模型。
+        for (const w of worlds) w.mode = 'local';
+        next.towns = mergeById(next.towns,worlds);
+        if (next.townGames) next.townGames = next.townGames.filter(t=>!worlds.some(w=>w.id===t.worldId));
+        if (next.townPlots) next.townPlots = next.townPlots.filter(t=>!worlds.some(w=>w.id===t.worldId));
+      }
       if (Array.isArray(backup.gallery) || mode === 'replace') {
         const images = Array.isArray(backup.gallery) ? backup.gallery : [];
         next.gallery = mergeById(next.gallery, images.filter(g => typeof g?.id === 'string' &&
@@ -1007,9 +1057,12 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   }
 
   return {
-    snapshot, update, saveDraft, openSession, getProfile, saveProfile, requestProfile, saveGeneral, saveAppTheme, saveWelcomeState, saveReaderSettings, requestTtsConfig,
+    snapshot, update, saveDraft, openSession, getProfile, saveProfile, requestProfile, recordProfileUsage, flushUsage,
+    saveGeneral, saveAppTheme, saveWelcomeState, saveReaderSettings, requestTtsConfig,
     artProfile, setArtProfile, getArt: id => data.gallery.find(item => item.id === id),
     getRoulette: () => data.roulette, getWerewolf: () => data.werewolf,
+    getTownGame: (worldId,type) => data.townGames?.find(t=>t.worldId===worldId && t.type===type)?.game,
+    getTownPlot: worldId => data.townPlots?.find(t=>t.worldId===worldId),
     getPlugins: platform => data.plugins[platform],
     getRemovedBundledPlugins: platform => data.removedBundledPlugins[platform],
     getUndercover: () => data.undercover, roleProfileId, sessionProfileId, newId: randomUUID,

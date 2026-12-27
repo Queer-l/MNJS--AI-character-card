@@ -1,0 +1,27 @@
+{
+  "frameWidth": 48,
+  "frameHeight": 48,
+  "framesPerRow": 4,
+  "anchor": [24, 45],
+  "sheets": {
+    "克莱门莎": "克莱门莎.png",
+    "予愿安洁莉娜": "予愿安洁莉娜.png",
+    "庄方宜": "庄方宜.png"
+  },
+  "actions": {
+    "move": { "rows": { "down": 0, "left": 1, "right": 2, "up": 3 }, "frameMs": 125 },
+    "talk": { "row": 4, "frameMs": 150 },
+    "rest": { "row": 5, "frameMs": 400 }
+  },
+  "aliases": {
+    "walk": "move",
+    "follow": "move",
+    "say": "talk",
+    "invite": "talk",
+    "idle": "rest",
+    "wait": "rest",
+    "sleep": "rest",
+    "work": "rest"
+  },
+  "fallback": "rest"
+}

@@ -14,7 +14,7 @@ export function chapterStrategy(defaultTitle) {
   };
 }
 
-// 字数超限时正文已经可用，不触发 JSON 格式修复。
+// 字数超限时保留完整正文，供用户决定是否接受。
 export class ReplyLengthError extends Error {
   constructor(reply, count) {
     super('模型回复为 ' + count + ' 字，超出设置范围，回复和总结未更新');
@@ -22,21 +22,16 @@ export class ReplyLengthError extends Error {
   }
 }
 
-export function conversationStrategy({minReply, maxReply, replyLimitMode}) {
-  return {
-    type: 'conversation',
-    isLimitError: error => error instanceof ReplyLengthError,
-    schema: stringSchema('reply'),
-    validate(data) {
-      const reply = data?.reply ?? data?.回复;
-      if (typeof reply !== 'string' || !reply.trim()) throw new Error('reply 必须是非空字符串');
-      const count = Array.from(reply.trim()).length;
-      if (replyLimitMode !== 'soft' && ((minReply != null && count < minReply) || (maxReply != null && count > maxReply))) {
-        throw new ReplyLengthError(reply.trim(), count);
-      }
-      return { reply: reply.trim() };
+export function validateReply(text, { minReply, maxReply, replyLimitMode }, prefix = '') {
+  if (!text.trim()) throw new Error('模型没有返回有效正文');
+  const reply = (prefix + text).trim();
+  if (replyLimitMode !== 'soft' && (minReply != null || maxReply != null)) {
+    const count = Array.from(reply).length;
+    if ((minReply != null && count < minReply) || (maxReply != null && count > maxReply)) {
+      throw new ReplyLengthError(reply, count);
     }
-  };
+  }
+  return reply;
 }
 
 const roleFields = [

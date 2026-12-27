@@ -346,6 +346,7 @@ function pageLayout(header, content, { headerClass = '', tools = '' } = {}) {
     <div class="page-content">${content}</div>`;
 }
 
+let unmountTown;
 function render({ resetScroll = false } = {}) {
   reading.flush();
   applyTypography(document.documentElement, data.general);
@@ -370,8 +371,11 @@ function render({ resetScroll = false } = {}) {
     else button.removeAttribute('aria-current');
   }
   if (page === 'embedded-plugin' && embeddedPlugin.frame?.isConnected) return;
+  unmountTown?.();
+  unmountTown = null;
   view.dataset.view = page;
   view.innerHTML = app ? app.ui.render() : ({
+    world: window.mnjsTown.render,
     roles: rolesPage, role: rolePage, recent: recentPage, chat: chatPage,
     studio: art.studio, gallery: art.gallery,
     shelf: shelfPage, novel: novelPage, plaza: plazaPage, plugins: pluginsPage, mine: minePage,
@@ -383,6 +387,9 @@ function render({ resetScroll = false } = {}) {
     frame.src = embeddedPlugin.url;
   }
   app?.ui.mount?.();
+  if (page === 'world') {
+    unmountTown = window.mnjsTown.mount(view, {data, call, flash, escape, render, go, roleImage});
+  }
   if (page === 'studio') art.syncBusy();
   if (pageScroll) view.querySelector('.page-content').scrollTop = pageScroll;
   const profileList = view.querySelector('.profile-list');
@@ -617,16 +624,55 @@ function memoryProgress(session) {
     : '';
   return `<div class="drawer-card-head"><span role="status">${label}</span>
     <button data-action="memory-update" ${busy || !pending || generation?.id === session.id || !chatProfile(session) ? 'disabled' : ''}>${failed ? '重试' : '立即整理'}</button></div>
-    <small>${usageText ? usageText + ' · ' : ''}${autoCompact ? '达 70% 自动压缩' : '仅手动整理'}</small>`;
+    <small>${usageText ? usageText + ' · ' : ''}${autoCompact ? '达 70% 自动压缩' : '仅手动整理'}</small>
+    ${usage ? `<progress class="context-meter" max="1" value="${usage.ratio}" aria-label="估算上下文占比"></progress>
+      <small>设定 ${tokenCount(usage.stable)} · 记忆 ${tokenCount(usage.memory)} · 历史 ${tokenCount(usage.history)}（${usage.rounds} 轮）</small>
+      <small>预留回复 ${tokenCount(usage.reserve)} Token · 未计入下轮输入和动态提示</small>
+      ${usage.omitted ? `<small class="failure">有 ${usage.omitted / 2} 轮未整理原文超出预算</small>` : ''}` : ''}`;
+}
+
+function tokenCount(n) {
+  return Number.isSafeInteger(n) && n >= 0 ? n.toLocaleString('zh-CN') : '—';
+}
+
+function cacheRate(usage) {
+  const {cachedTokens, cacheInputTokens} = usage;
+  if (!Number.isSafeInteger(cachedTokens) || !Number.isSafeInteger(cacheInputTokens) || cacheInputTokens <= 0) return null;
+  if (cachedTokens < 0 || cachedTokens > cacheInputTokens) return null;
+  return (cachedTokens / cacheInputTokens * 100).toFixed(1) + '%';
+}
+
+function profileUsage(usage = {}) {
+  const rate = cacheRate(usage);
+  const total = usage.inputReports || usage.outputReports ? (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0) : null;
+  const metrics = [
+    ['请求', tokenCount(usage.requests ?? 0)], ['累计 Token', tokenCount(total)],
+    ['输入', tokenCount(usage.inputTokens)], ['输出', tokenCount(usage.outputTokens)],
+    ['缓存读取', tokenCount(usage.cachedTokens)], ['缓存命中率', rate ?? '—']
+  ];
+  return `<div class="usage-metrics">${metrics.map(([name,value])=>
+    `<div><span>${name}</span><strong>${value}</strong></div>`).join('')}</div>
+    <small>${!usage.requests?'使用此配置后在本机累计用量。':
+      `输入 / 输出回传 ${tokenCount(usage.inputReports ?? 0)} / ${tokenCount(usage.outputReports ?? 0)} 次 · `+
+      (rate?`缓存回传 ${tokenCount(usage.cacheReports)} 次，统计基数 ${tokenCount(usage.cacheInputTokens)} 输入 Token`:'暂无可计算的缓存数据')}</small>`;
 }
 
 function replyStats(stats) {
   if (!Number.isFinite(stats?.firstMs) || !Number.isFinite(stats.totalMs)) return '';
   const seconds = ms => (ms / 1000).toFixed(2) + ' 秒';
-  const details = ['首字 ' + seconds(stats.firstMs), '总计 ' + seconds(stats.totalMs)];
-  if (Number.isSafeInteger(stats.outputTokens)) details.push('输出 ' + stats.outputTokens + ' Tokens');
+  const rate = cacheRate(stats);
+  const details = ['首字 ' + seconds(stats.firstMs), '缓存命中率 ' + (rate ?? '—'), '总计 ' + seconds(stats.totalMs)];
+  if (Number.isSafeInteger(stats.inputTokens)) details.push('输入 ' + tokenCount(stats.inputTokens));
+  if (Number.isSafeInteger(stats.outputTokens)) details.push('输出 ' + tokenCount(stats.outputTokens));
   if (stats.repaired) details.push('含格式修复');
-  return `<small class="reply-stats">${details.join(' · ')}</small>`;
+  const context = stats.context;
+  const cache = rate ? `命中 ${tokenCount(stats.cachedTokens)} / ${tokenCount(stats.cacheInputTokens)} 输入 Token · ${tokenCount(stats.cacheReports)} / ${tokenCount(stats.requests)} 次请求回传缓存数据`
+    : '服务商未返回可用的缓存统计';
+  return `<details class="reply-stats"><summary>${details.join(' · ')}</summary>
+    <div>${cache}</div>
+    ${context ? `<div>首个请求预估 ${tokenCount(context.tokens)} Token · 固定设定 ${tokenCount(context.stable)} · 记忆 ${tokenCount(context.memory)} · 历史 ${tokenCount(context.history)}</div>
+      <div>本轮内容 · 世界书 ${tokenCount(context.lore)} · 动态提示 ${tokenCount(context.dynamic)} · 输入 ${tokenCount(context.current)}</div>` : ''}
+  </details>`;
 }
 
 function chatArticle(session, message) {
@@ -644,7 +690,7 @@ function renderPending(session) {
   const speaker = escape(session.character?.name || '助手');
   if (pending) {
     const input = pending.text ? chatArticle(session, { role: 'user', text: pending.text }) : '';
-    const content = pending.repairing ? '正在自动修复回复格式…' : pending.streamText
+    const content = pending.streamText
       ? renderRichText(pending.streamText) : pending.text ? '正在生成回复…' : '正在重新生成回复…';
     return `${input}<article class="message assistant" role="status"><small>${speaker}</small><div id="streaming-reply">${content}</div></article>`;
   }
@@ -1138,6 +1184,7 @@ function minePage() {
         <div class="active-bar"><span class="signal ${active ? 'connected' : ''}"></span><span>${active ? '全局配置 · ' + escape(active.name) : '未设全局模型'}</span>
         ${active ? `<button data-action="offline" ${generation ? 'disabled' : ''}>停用全局配置</button>` : ''}</div>
         <p class="muted">在对话工具栏的「＋ → AI 配置」中可单独指定模型，切换全局配置不会影响这些对话。</p>
+        <p class="muted">用量按配置在本机累计，包含对话、记忆整理、游戏、格式修复和连接测试。仅统计服务商回传的 Token。缓存命中率按回传缓存数据的请求汇总，用命中 Token 除以对应输入 Token。</p>
         ${generation ? '<p class="muted">生成期间可以测试连接，配置修改将在生成结束后恢复。</p>' : ''}
         <div class="profile-list">${data.profiles.map(profile => {
           const enabled = profile.id === data.activeId;
@@ -1146,6 +1193,7 @@ function minePage() {
           return `<article class="profile"><div class="profile-title"><h3>${escape(profile.name)}</h3><span class="tag ${enabled ? 'enabled' : ''}">${enabled ? '全局配置' : '已保存'}</span></div>
             <div class="profile-details">${escape(formats[profile.format])} · ${escape(profile.model)} · 密钥${profile.hasApiKey ? '已配置' : '未配置'}</div>
             <div class="profile-url">${escape(profile.url)}</div>
+            <div class="profile-usage" data-usage-id="${escape(profile.id)}">${profileUsage(profile.usage)}</div>
             <div class="profile-actions"><button data-action="profile-enable" data-id="${profile.id}" ${enabled || generation ? 'disabled' : ''}>启用</button>
             <button data-action="profile-test" data-id="${profile.id}" ${test?.busy ? 'disabled' : ''}>${test?.busy ? '测试中…' : '测试连接'}</button>
             <button data-action="profile-edit" data-id="${profile.id}" ${disabled}>编辑</button>
@@ -1235,7 +1283,6 @@ function messageMenu(index) {
 
 const chatOptionLabels = {
   reasoningEffort: ['推理强度', { auto: '自动', none: '关闭', low: '低', medium: '中', high: '高' }],
-  replyFormat: ['回复格式', { json: '结构化 JSON', text: '纯文本' }],
   showStats: ['回复统计', { off: '隐藏', on: '显示' }]
 };
 
@@ -1258,7 +1305,7 @@ function chatOptionFields(options = {}, inherit = false) {
   return `<fieldset class="chat-options"><legend>${inherit ? '本次对话设置' : '对话默认设置'}</legend>
     ${Object.keys(chatOptionLabels).map(select).join('')}
     <small class="effort-hint"></small>
-    <small>纯文本跳过 JSON 格式修复。统计显示首字和总耗时，Token 数以服务商返回为准。</small>
+    <small>回复统计显示首字耗时、缓存命中率和用量。隐藏后仍计入模型配置，缺少回传数据时显示「—」。</small>
   </fieldset>
   ${group('叙事风格与长度', `
     ${['style','lengthMode'].map(select).join('')}
@@ -1605,7 +1652,7 @@ function generalEditor() {
         <option value="false" ${general.autoCompact === false ? 'selected' : ''}>关闭（仅手动整理）</option>
       </select></label>
     </div>
-    <p class="muted">实时估算当前上下文 Token 数，达到上下文窗口 70%（默认 1M 的 70%，即 700K Tokens）时自动后台压缩，最大化保留前缀缓存命中率。压缩后保留最近原文轮数作为衔接。</p>
+    <p class="muted">先发送固定设定、分层记忆和历史对话，再附上本轮触发的世界书、写作提示和用户输入。预留回复空间后，从最近一轮向前保留完整对话。开启自动压缩时，占用达到 70% 或未整理原文超出预算会触发后台整理。</p>
     <div class="reply-limits">
       ${[['assistantBubble', '角色消息样式'], ['userBubble', '用户消息样式']].map(([key, label]) => `
         <label>${label}<select name="${key}">${Object.entries(bubbleLabels).map(([value, name]) =>
@@ -1803,6 +1850,7 @@ function roleEditor(role = {}) {
         ${roleFileField(role, 'attachment')}
       </section>
       <section id="role-step-2" aria-label="图片" hidden>
+        ${window.townPixels.markup}
         <label>${roleLabel('固定外貌描述')}<textarea name="appearance" rows="2" maxlength="1500" placeholder="发色、五官、服装等，留空时从角色设定取材">${escape(role.appearance)}</textarea></label>
         ${roleFileField(role, 'cover')}
         ${roleFileField(role, 'background')}
@@ -1850,6 +1898,7 @@ function roleEditor(role = {}) {
     </footer>
   </form>`);
   const form = editor.querySelector('form');
+  window.townPixels.editor(form, role);
   const tabs = form.querySelectorAll('[data-step]');
   const previous = form.querySelector('[data-prev]');
   const next = form.querySelector('[data-next]');
@@ -1904,9 +1953,11 @@ function personaEditor(persona = {}) {
     <h2>${persona.id ? '编辑用户人设' : '新增用户人设'}</h2>
     <label>人设名称<input name="name" value="${escape(persona.name)}" maxlength="60" required placeholder="例如：林深 / 旅人"></label>
     <label>人设设定<textarea name="description" rows="5" maxlength="6000" required placeholder="填写你的身份、外貌、性格与背景">${escape(persona.description)}</textarea></label>
+    ${window.townPixels.markup}
     <div class="form-error" role="alert"></div>
     <footer><button type="button" data-action="dialog-close">取消</button><button class="primary">保存人设</button></footer>
   </form>`);
+  window.townPixels.editor(editor.querySelector('form'),persona);
 }
 
 function startSessionDialog(role) {
@@ -2817,6 +2868,8 @@ editor.addEventListener('submit', async event => {
   save.disabled = true;
   form.querySelector('.form-error').textContent = '';
   try {
+    if (form.pixelPending) throw new Error('像素形象正在载入，请稍后保存');
+    if (form.pixelValue) values.pixel = form.pixelValue;
     if (form.dataset.form === 'role') {
       if (!validateRoleFields(form)) return;
       await saveRoleForm(form, values);
@@ -3072,6 +3125,15 @@ view.addEventListener('submit', async event => {
 });
 
 desktop.onGeneration(async update => {
+  if (update.type === 'profile-usage') {
+    const profile = data?.profiles.find(p => p.id === update.id);
+    if (!profile) return;
+    profile.usage = update.usage;
+    const box = view.querySelector('[data-usage-id="' + CSS.escape(update.id) + '"]');
+    if (box) box.innerHTML = profileUsage(profile.usage);
+    return;
+  }
+  if (data && update.contextUsage) (data.contextUsage ??= {})[update.id] = update.contextUsage;
   if (update.type === 'memory') {
     // Update only the drawer: a full render would interrupt typing and reset scroll.
     if (!data) return;
@@ -3095,7 +3157,10 @@ desktop.onGeneration(async update => {
     return;
   }
   if (update.type === 'history-limit') {
-    flash('历史原文超出预算，部分未整理内容未发送。可在记忆管理中补充整理。');
+    const omitted = [update.omitted && update.omitted / 2 + ' 轮未整理原文',
+      update.skippedMemory && update.skippedMemory + ' 项记忆', update.skippedLore && update.skippedLore + ' 条世界书',
+      update.skipStyle && '内置默认文风'].filter(Boolean);
+    flash('上下文预算不足，本轮未发送' + omitted.join('、') + '。');
     return;
   }
   if (update.type === 'battle-repair') return pluginPages.get('battle').ui.showRepair();
@@ -3114,7 +3179,7 @@ desktop.onGeneration(async update => {
     if (page !== 'chat' || sessionId !== update.id || pending.paintTimer) return;
     pending.paintTimer = setTimeout(() => {
       pending.paintTimer = null;
-      if (generation !== pending || page !== 'chat' || sessionId !== update.id || pending.repairing) return;
+      if (generation !== pending || page !== 'chat' || sessionId !== update.id) return;
       const box = view.querySelector('#streaming-reply');
       if (!box) return;
       const messages = view.querySelector('#messages');
@@ -3122,10 +3187,6 @@ desktop.onGeneration(async update => {
       box.innerHTML = renderRichText(pending.streamText);
       if (follow) scrollChat();
     }, 50);
-  }
-  if (update.type === 'repair' && generation?.id === update.id) {
-    generation.repairing = true;
-    if (page === 'chat' && sessionId === update.id) updateChat();
   }
   if (update.type === 'done') {
     clearTimeout(generation?.paintTimer);
@@ -3158,6 +3219,8 @@ window.backInWorkspace = () => {
     go('plaza');
   } else if (window.innerWidth <= 640 && !sidebarCollapsed) {
     setSidebarCollapsed(true);
+  } else if (page === 'world' && window.mnjsTown.closeMap()) {
+    return true;
   } else if (page === 'chat' && view.querySelector('#chat-tools:not([hidden])')) {
     setChatTools(false);
   } else if (page === 'chat' && chatDrawerOpen) {

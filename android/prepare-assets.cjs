@@ -6,7 +6,12 @@ const web = path.resolve(process.argv[2], 'web');
 fs.mkdirSync(web, { recursive: true });
 fs.copyFileSync(path.join(__dirname, '../LICENSE'), path.resolve(process.argv[2], 'LICENSE-MNJS.txt'));
 
-for (const name of ['launch.js', 'reading.js', 'art-ui.js', 'ui.js', 'battle-meadow.png', 'style.css', 'mnjs-icon.svg', 'bgm', 'presets', 'plugins/games', 'plugins/images']) {
+for (const name of ['launch.js', 'reading.js', 'art-pixels.js', 'art-ui.js', 'ui.js', 'town-map.js', 'town-art.js', 'town.js',
+  'town-home.js', 'town-pixels.js', 'town-life.js', 'town-story.js', 'town-panel.js', 'town-market.js', 'town-shop.js', 'town-sprites', 'town.css', 'town-story.css', 'town-shop.css',
+  'town-fishing.js', 'town-fishing.css',
+  'town-farm.js', 'town-farm.css',
+  'town-games.js', 'town-games.css',
+  'battle-meadow.png', 'style.css', 'mnjs-icon.svg', 'bgm', 'presets', 'plugins/games', 'plugins/images']) {
   fs.cpSync(path.join(shared, 'web', name), path.join(web, name), { recursive: true });
 }
 fs.cpSync(path.join(shared, 'core'), path.join(web, 'core'), { recursive: true });

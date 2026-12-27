@@ -2,6 +2,7 @@ import { createStoreWithStorage, field } from './core/store.mjs';
 import { registerBuiltinSkills } from './core/skills.mjs';
 import builtinSkillFiles from './core/android-skills.mjs';
 import { createWorkspace } from './core/workspace.mjs';
+import { normalizeUsage } from './core/model-usage.mjs';
 import { fromBase64, toBase64 } from './core/formats.mjs';
 import bundled from './core/android-plugins.mjs';
 
@@ -44,6 +45,7 @@ function initializePlatform() {
     const pending = requests.get(id);
     if (!pending) return;
     requests.delete(id);
+    Object.assign(pending.usage, normalizeUsage(response.usage));
     if (response.error) {
       if (pending.onDelta && response.tail) {
         const raw = pending.raw + response.tail;
@@ -52,7 +54,6 @@ function initializePlatform() {
       }
       pending.reject(new Error(response.error));
     } else {
-      if (Number.isSafeInteger(response.outputTokens) && response.outputTokens >= 0) pending.usage.outputTokens = response.outputTokens;
       pending.resolve(response.value);
     }
   };
@@ -116,6 +117,7 @@ function initializePlatform() {
 
   let listener;
   const workspace = createWorkspace({
+    townMap: window.townMap,
     store, modelRequest, saveImage,
     imageRequest: (config, timeout) => {
       const request = modelRequest({ ...config, drawing: true }, timeout);

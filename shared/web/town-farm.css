@@ -1,0 +1,102 @@
+.town .town-farm {
+  width:min(750px,calc(100vw - 24px)); max-height:calc(100dvh - 24px); padding:18px 21px 22px;
+  color:#fff6d8; background:#173f38; border:3px solid #0b302b; border-radius:18px;
+  box-shadow:inset 0 0 0 2px #8da479,0 4px 0 #102e29,0 14px 48px #071c21a8;
+  overscroll-behavior:contain; touch-action:pan-y; overflow:auto;
+}
+.town-farm::backdrop { background:#0b2b248a; }
+.farm-head,.farm-summary,.farm-foot,.farm-line,.farm-step,.farm-kinds,.farm-job { display:flex; align-items:center; gap:9px; }
+.farm-head { margin-bottom:13px; }
+.farm-head svg { width:34px; height:34px; }
+.farm-head b { margin-right:auto; color:#ffe396; font-size:21px; letter-spacing:2px; }
+.farm-head .town-money { padding:6px 12px; background:#10342c; border-radius:20px; font-size:15px; }
+.town .farm-head button { background:#ffffff10; font-size:21px; }
+.farm-layout { display:grid; grid-template-columns:minmax(0,1.38fr) minmax(240px,1fr); gap:17px; }
+.farm-summary,.farm-foot,.farm-line { justify-content:space-between; }
+.farm-summary { margin-bottom:9px; }
+.farm-summary span,.farm-form p,.farm-job small { color:#c2dfc4; font-size:13px; }
+.farm-field {
+  display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:4px;
+  background:#51382c; border:4px solid #955931; border-radius:12px; padding:5px;
+  box-shadow:0 2px 0 #0c2b28, inset 0 0 0 2px #79472c;
+}
+.town .farm-field button {
+  aspect-ratio:1; width:100%; position:relative; min-width:0; min-height:0; background:repeating-linear-gradient(#cd884d 0 17%,#b16a3b 17% 25%);
+  border-radius:5px; box-shadow:inset 0 2px #ffc07b, inset 0 -3px #864425;
+  color:#ffe2a0; font-size:21px;
+}
+.town .farm-field button.locked {
+  color:#d1d59e; background:linear-gradient(140deg,#64814a,#436240); box-shadow:inset 0 2px #889d5a,inset 0 -3px #304832;
+}
+.town .farm-field button:hover { background-color:#de9e58; filter:brightness(1.16); }
+.town .farm-field button[aria-pressed=true] { outline:3px solid #ffed94; outline-offset:-2px; z-index:1; }
+.farm-field svg { width:75%; height:75%; filter:drop-shadow(0 2px #41281a55); }
+.farm-field .farm-lock { width:43%; height:43%; }
+.farm-field small { position:absolute; top:0; right:0; padding:1px 3px; font-size:10px; border-radius:4px; color:#e3fcff; background:#25667d; }
+.farm-foot { margin-top:12px; }
+.town .farm-foot button,.town .farm-job button,.town .farm-empty button,.town .farm-step button {
+  padding:0 10px; background:#315e4e; color:#fff3cf; border:1px solid #688566; font-size:14px;
+}
+.town .farm-foot button { flex:1; }
+.town .farm-foot button:last-child:enabled { background:#fedd8c; color:#263f31; }
+.farm-paper {
+  display:flex; flex-direction:column; align-items:stretch; justify-content:center; gap:12px;
+  background:#fff0ca; border:2px solid #c78d50; border-radius:12px; color:#263e31;
+  text-align:center; padding:15px; box-shadow:inset 0 0 0 3px #fffbe8;
+}
+.farm-location { color:#86582d; font-size:13px; font-weight:bold; }
+.farm-paper>b { color:#2c4535; font-size:19px; }
+.farm-paper>svg { width:76px; height:76px; margin-inline:auto; color:#9e713f; }
+.farm-paper>p,.farm-form p,.farm-empty p { margin:0; line-height:1.65; }
+.farm-paper>p,.farm-paper>small { font-size:13px; color:#66502f; }
+.farm-paper>strong { padding:10px 0 0; border-top:1px dashed #b8905a; font-size:18px; color:#875224; }
+.town .farm-paper>button {
+  color:#203929; background:#ffdc82; border:2px solid #eab04f; box-shadow:0 2px #a56832; min-height:42px;
+}
+.town .farm-paper>button:hover:enabled { background:#ffea9e; color:#233928; }
+.town .farm-paper>button:disabled { background:#e8d8b1; border-color:#c8b282; color:#6b5132; box-shadow:none; opacity:1; }
+.farm-seeds,.farm-form,.farm-jobs { display:grid; gap:7px; }
+.town .farm-seeds button { justify-content:start; gap:7px; text-align:left; background:#f3dfaf; padding:6px; border:2px solid transparent; }
+.town .farm-seeds button[aria-pressed=true],.town .farm-seeds button:hover:enabled { background:#d5e5ac; border-color:#65945d; color:#203b29; }
+.farm-seeds svg { width:37px; height:37px; }
+.farm-seeds strong { margin-left:auto; }
+.farm-seeds small,.farm-kinds small { display:block; font-size:11px; font-weight:500; margin-top:3px; }
+.farm-seeds small { color:#625031; }
+.farm-form { align-content:start; gap:16px; }
+.town .farm-kinds button,.town .farm-pick button { background:#245143; border:2px solid #48715b; padding:10px 4px; flex:1; gap:6px; }
+.town .farm-kinds button[aria-pressed=true],.town .farm-pick button[aria-pressed=true] { border-color:#ffdd86; background:#3b654b; color:#ffe59d; }
+.farm-kinds svg,.farm-pick svg { width:44px; height:44px; }
+.farm-step b { text-align:center; min-width:56px; }
+.farm-pick { display:grid; grid-template-columns:repeat(4,1fr); gap:5px; }
+.town .farm-pick button { font-size:12px; flex-direction:column; }
+.farm-pick small { font-size:11px; font-weight:normal; }
+.farm-job { background:#224c40; padding:13px; border-radius:12px; gap:14px; }
+.farm-job svg { width:50px; height:50px; }
+.farm-job>div { display:grid; gap:5px; flex:1; min-width:0; overflow-wrap:anywhere; }
+.farm-job b,.farm-empty b { color:#ffe298; font-size:16px; }
+.farm-job span { font-size:13px; }
+.farm-job button { flex:none; }
+.town-farm progress { width:100%; height:10px; accent-color:#77ba62; }
+.farm-empty { display:flex; flex-direction:column; align-items:center; gap:16px; padding:45px 12px; text-align:center; }
+.farm-empty svg { width:80px; height:80px; }
+.farm-notice:not(:empty) { color:var(--gold); text-align:center; font-weight:bold; padding-top:13px; }
+@media (max-width:660px) {
+  .town .town-farm { width:min(430px,calc(100vw - 14px)); padding:11px; }
+  .farm-head { margin-bottom:9px; gap:6px; }
+  .farm-head b { font-size:17px; letter-spacing:0; }
+  .farm-head .town-money { font-size:13px; padding:5px; }
+  .farm-layout { grid-template-columns:1fr; gap:12px; }
+  .farm-paper { gap:8px; padding:12px; }
+  .farm-paper>svg { width:46px; height:46px; }
+  .farm-seeds { grid-template-columns:1fr 1fr; gap:4px; }
+  .town .farm-seeds button { gap:3px; font-size:12px; }
+  .farm-seeds svg { width:24px; height:24px; }
+  .farm-seeds small { font-size:10px; }
+  .farm-field { max-width:330px; margin:auto; }
+  .farm-job { gap:7px; padding:10px; }
+  .farm-job svg { width:33px; height:33px; }
+  .farm-form { gap:10px; }
+}
+@media (max-width:370px) {
+  .town .farm-kinds svg { width:32px; height:32px; }
+}

@@ -144,6 +144,7 @@ function roleToCardV2(role) {
         description: role.description || '',
         prompt: role.prompt || '',
         voice: role.voice || '',
+        pixel: role.pixel || 'auto',
         chatTheme: role.chatTheme || null,
         defaultMusic: role.defaultMusic || 'mist',
         attachment: role.attachment || null
@@ -314,6 +315,7 @@ function parseCharacterCard(raw) {
     tags,
     lorebook,
     voice: typeof mnjs?.voice === 'string' ? mnjs.voice.trim().slice(0, 100) : '',
+    pixel: typeof mnjs?.pixel === 'string' ? mnjs.pixel : 'auto',
     chatTheme: mnjs?.chatTheme && typeof mnjs.chatTheme === 'object' ? mnjs.chatTheme : undefined,
     defaultMusic: typeof mnjs?.defaultMusic === 'string' ? mnjs.defaultMusic : undefined,
     attachment: mnjs?.attachment && typeof mnjs.attachment.content === 'string' ? mnjs.attachment : undefined

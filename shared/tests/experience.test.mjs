@@ -91,7 +91,7 @@ for (const format of ['text','json']) {
     const { api, id, results, open, calls, attach } = fixture(format);
     api.saveGeneral({ maxReply: 4 });
     const text = '春风又绿了';
-    const raw = format === 'text' ? '<think>内部</think>' + text : JSON.stringify({ reply: text });
+    const raw = '<think>内部</think>' + text;
     results.push(raw, raw);
     api.send(id, '问'); await tick();
     const store = open(), next = attach(store);
@@ -143,12 +143,11 @@ test('改写失败保留原回复，重试使用改写提问，接受后可切�
   assert.deepEqual(store.getSession(id).messages.map(m => m.text), ['原问题','原回答']);
 });
 
-test('丢弃不写入记忆，保留原草稿，格式错误的原始输出不作为正文提交', async () => {
-  const { api, store, id, results } = fixture('json');
-  results.push('坏格式','修复失败');
+test('丢弃中断的回复不写入记忆，保留原草稿', async () => {
+  const { api, store, id, results } = fixture();
+  results.push(delta => { delta('未完成'); return {result:Promise.reject(new Error('断线'))}; });
   api.send(id, '输入'); await tick();
-  assert.equal(store.getSession(id).recovery.raw, '坏格式');
-  assert.throws(() => api.recoverReply(id, 'keep'), /正文/);
+  assert.equal(store.getSession(id).recovery.text, '未完成');
   api.recoverReply(id, 'discard');
   assert.equal(store.getSession(id).draft, '输入');
   assert.equal(store.getSession(id).messages.length, 0);

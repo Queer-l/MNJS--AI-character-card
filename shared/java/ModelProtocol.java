@@ -7,8 +7,13 @@ final class ModelProtocol {
     private static final String TEST_PROMPT = "Reply with exactly this JSON object: {\"ok\":true}. Do not use Markdown.";
     record Request(String url, String format, boolean test, Map<String, String> headers, String body) {}
 
+    static int initialLevel(Object config) {
+        if ("none".equals(text(config, "schemaType"))) return 2;
+        return Boolean.TRUE.equals(get(config, "preferJsonObject")) && "chat".equals(text(config, "format")) ? 1 : 0;
+    }
+
     static Request request(Object config) {
-        return request(config, 0);
+        return request(config, initialLevel(config));
     }
 
     static Request request(Object config, int compatibilityLevel) {
@@ -124,7 +129,7 @@ final class ModelProtocol {
         if (level >= 2) return -1;
         boolean formatParameter = error.contains("response_format") || error.contains("json_schema") ||
             error.contains("json_object") || error.contains("output_config") || error.contains("text.format");
-        boolean unsupported = error.contains("unsupported") || error.contains("not supported") ||
+        boolean unsupported = error.contains("unsupported") || error.contains("not supported") || error.contains("unavailable") ||
             error.contains("unknown") || error.contains("unrecognized") || error.contains("unexpected") ||
             error.contains("not permitted") || error.contains("extra_forbidden") ||
             error.contains("not allowed") || error.contains("invalid parameter") || error.contains("不支持") || error.contains("未知参数");
@@ -141,25 +146,34 @@ final class ModelProtocol {
         return response(request, status, contentType, reader, onDelta, null);
     }
 
-    private static void readUsage(Object value, java.util.function.LongConsumer onUsage) {
-        if (onUsage == null) return;
+    private static void readUsage(Object value, Map<String, Long> counts) {
+        if (counts == null) return;
         Object usage = get(value, "usage");
         if (usage == null) usage = get(get(value, "response"), "usage");
         if (usage == null) usage = get(get(value, "message"), "usage");
-        Object count = get(usage, "output_tokens");
-        if (count == null) count = get(usage, "completion_tokens");
-        if (count instanceof Number n && n.longValue() >= 0) onUsage.accept(n.longValue());
+        if (usage == null) return;
+        for (String key : List.of("input_tokens", "prompt_tokens", "output_tokens", "completion_tokens",
+                "cache_read_input_tokens", "cache_creation_input_tokens", "prompt_cache_hit_tokens",
+                "prompt_cache_miss_tokens", "cached_tokens")) {
+            Object count = get(usage, key);
+            if (count instanceof Number n && n.doubleValue() == n.longValue() && n.longValue() >= 0)
+                counts.put(key, n.longValue());
+        }
+        Object hit = get(get(usage, "input_tokens_details"), "cached_tokens");
+        if (hit == null) hit = get(get(usage, "prompt_tokens_details"), "cached_tokens");
+        if (hit instanceof Number n && n.doubleValue() == n.longValue() && n.longValue() >= 0)
+            counts.put("cached_tokens", n.longValue());
     }
 
     static String response(Request request, int status, String contentType, BufferedReader reader,
-                           java.util.function.Consumer<String> onDelta, java.util.function.LongConsumer onUsage) throws Exception {
+                           java.util.function.Consumer<String> onDelta, Map<String, Long> counts) throws Exception {
         if (status < 200 || status >= 300) throw new ProviderException(httpError(status));
         boolean streaming = contentType != null && contentType.toLowerCase(Locale.ROOT).contains("text/event-stream");
         String result;
-        if (streaming) result = stream(reader, request.format(), onDelta, onUsage);
+        if (streaming) result = stream(reader, request.format(), onDelta, counts);
         else {
             Object json = Json.parse(readBody(reader));
-            readUsage(json, onUsage);
+            readUsage(json, counts);
             result = responseText(request.format(), json);
         }
         if (request.test()) {
@@ -215,7 +229,7 @@ final class ModelProtocol {
     }
 
     private static String stream(BufferedReader reader, String format, java.util.function.Consumer<String> onDelta,
-                                 java.util.function.LongConsumer onUsage) throws Exception {
+                                 Map<String, Long> counts) throws Exception {
         var data = new StringBuilder();
         var result = new StringBuilder();
         boolean complete = false;
@@ -228,7 +242,7 @@ final class ModelProtocol {
                     if (event.equals("[DONE]")) return result.toString();
                     Object chunk = Json.parse(event);
                     rejectError(chunk);
-                    readUsage(chunk, onUsage);
+                    readUsage(chunk, counts);
                     String type = text(chunk, "type");
                     String delta = "";
                     boolean limited = false;

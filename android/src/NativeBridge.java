@@ -292,7 +292,7 @@ final class NativeBridge {
                     } finally { if (connection != null) connection.disconnect(); }
                     return;
                 }
-                int level = 0;
+                int level = ModelProtocol.initialLevel(config);
                 while (requests.get(id) == this) {
                 var model = ModelProtocol.request(config, level);
                 var http = (HttpURLConnection) URI.create(model.url()).toURL().openConnection();
@@ -323,8 +323,7 @@ final class NativeBridge {
                 }
                 try (var reader = new BufferedReader(new InputStreamReader(http.getInputStream(), StandardCharsets.UTF_8))) {
                     boolean preview = config instanceof Map<?, ?> cfg && Boolean.TRUE.equals(cfg.get("previewReply"));
-                    finish(null, ModelProtocol.response(model, status, contentType, reader, preview ? this::delta : null,
-                        count -> outputTokens = count));
+                    finish(null, ModelProtocol.response(model, status, contentType, reader, preview ? this::delta : null, usage));
                     return;
                 }
                 } finally {
@@ -344,7 +343,7 @@ final class NativeBridge {
 
         private final StringBuilder pending = new StringBuilder();
         private long lastPreview;
-        private long outputTokens = -1;
+        private final Map<String, Long> usage = new ConcurrentHashMap<>();
 
         // Serialize preview delivery and the final buffered tail on error/cancel.
         synchronized void delta(String part) {
@@ -367,8 +366,8 @@ final class NativeBridge {
             if (closed) return;
             String response;
             synchronized (this) {
-                response = Json.stringify(error == null ? Map.of("value", value, "outputTokens", outputTokens)
-                    : Map.of("error", error, "tail", pending.toString()));
+                response = Json.stringify(error == null ? Map.of("value", value, "usage", usage)
+                    : Map.of("error", error, "tail", pending.toString(), "usage", usage));
             }
             web.post(() -> {
                 if (!closed) web.evaluateJavascript("window.dzmmModelResult(" + Json.stringify(id) + "," + response + ")", null);

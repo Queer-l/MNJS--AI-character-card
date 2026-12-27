@@ -5,6 +5,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const actions = [
+  'saveTown', 'townPublicContext', 'tradeTown', 'townMarket', 'giftTown', 'castTown', 'reelTown', 'townFarm', 'deleteTown', 'townDecision', 'townPlot', 'cancelTown',
   'saveArtProfile', 'useArtProfile', 'removeArtProfile', 'drawImage', 'cancelImage', 'artAction', 'improveArtPrompt',
   'load', 'endpoint', 'saveProfile', 'activateProfile', 'deleteProfile', 'testProfile',
   'exportNovel', 'openNovel', 'syncNovel', 'saveNovelProgress', 'renameNovelChapter', 'downloadNovel', 'editNovel', 'deleteNovel', 'polishNovelChapter',
@@ -16,6 +17,7 @@ const actions = [
   'setListingFlag', 'saveSessionDetails', 'setSessionProfile',
   'loadWerewolf', 'startWerewolf', 'playWerewolf',
   'loadUndercover', 'startUndercover', 'playUndercover',
+  'townWerewolf', 'townUndercover',
   'generateMoments',
   'startBattle', 'playBattle',
   'loadRoulette', 'openRoulette', 'saveRouletteTemplate', 'selectRouletteTemplate',

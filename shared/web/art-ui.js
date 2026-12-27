@@ -2,8 +2,10 @@
 window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, flash, pageLayout, go, url, selectRoleImage }) => {
   const sizes = { auto: '自动', '1024x1536': '竖幅 · 2:3', '1024x1024': '方形 · 1:1', '1536x1024': '横幅 · 3:2' };
   const qualities = { auto: '自动', low: '低', medium: '中', high: '高' };
-  const kinds = { studio: '自由绘图', portrait: '角色立绘', background: '聊天背景', story: '剧情插画' };
-  let draft = {}, previewId, filter = 'all', roleFilter = '', busy = false;
+  const kinds = { studio: '自由绘图', portrait: '角色立绘', background: '聊天背景', story: '剧情插画', pixel:'大世界像素图' };
+  const modes = { studio:'插画模式', pixel:'大世界像素模式' };
+  const drafts = { studio:{}, pixel:{} }, previews = {};
+  let mode = 'studio', filter = 'all', roleFilter = '', busy = false;
   const artOf = id => state().gallery.find(item => item.id === id);
   const profile = id => state().artProfiles.find(p => p.id === id) ?? state().artProfiles.find(p => p.id === state().activeArtId);
   const roleOf = id => state().roles.find(r => r.id === id);
@@ -49,9 +51,9 @@ window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, 
     </div>`;
   }
 
-  function parameters(p = {}) {
+  function parameters(p = {}, pixel = false) {
     return `<div class="art-pair">
-      <label>画幅<select name="size">${options(sizes, p.size)}</select></label>
+      <label>画幅<select name="size" ${pixel?'disabled':''}>${options(sizes, pixel?'1024x1536':p.size)}</select></label>
       <label>质量<select name="quality">${options(qualities, p.quality)}</select></label>
     </div>`;
   }
@@ -77,15 +79,18 @@ window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, 
   function drawForm(context) {
     const p = profile(context.profileId);
     const role = context.role;
-    return `<form data-art-form="draw" class="art-form">
+    const pixel = context.kind === 'pixel';
+    return `<form data-art-form="draw" data-kind="${context.kind}" class="art-form">
       <div class="art-row"><strong>绘图模型</strong>${btn('configure','＋ 添加模型')}</div>
       <select aria-label="绘图模型" name="profileId" required>${options(names(state().artProfiles),p?.id) || '<option value="">请先添加绘图模型</option>'}</select>
       <small class="muted art-service">${p ? esc(p.model + ' · ' + new URL(p.address).host) : '也可以在「设置 → 模型配置」管理绘图服务'}</small>
-      ${context.kind === 'studio' ? `<label>角色（可选）<select name="roleId"><option value="">不指定角色</option>${options(names(state().roles),role?.id)}</select></label>` : ''}
-      <label>画面描述<textarea name="prompt" maxlength="8000" required rows="${context.target ? 8 : 5}" placeholder="描述人物、环境、光线和镜头…">${esc(context.prompt)}</textarea></label>
-      <div class="art-row">${btn('improve','AI 优化提示词')}<small class="muted">调用${context.target ? '当前对话' : '全局对话'}模型</small></div>
+      ${context.kind === 'studio' || pixel ? `<label>${pixel?'指定角色':'角色（可选）'}<select name="roleId" ${pixel?'required':''}><option value="">${pixel?'请选择角色卡':'不指定角色'}</option>${options(names(state().roles),role?.id)}</select></label>` : ''}
+      ${pixel && !state().roles.length ? '<small class="muted">请先在应用广场创建或导入一张角色卡。</small>' : ''}
+      <label>${pixel?'角色外观':'画面描述'}<textarea name="prompt" maxlength="8000" required rows="${context.target ? 8 : 5}" placeholder="${pixel?'填写发型、服装、配色和标志性配饰…':'描述人物、环境、光线和镜头…'}">${esc(context.prompt)}</textarea></label>
+      ${pixel ? '<small class="muted">选择角色会带入外观和封面。可修改描述或移除参考图。自动加入四向移动、交谈与休息的像素图排版要求。</small>' : `<div class="art-row">${btn('improve','AI 优化提示词')}<small class="muted">调用${context.target ? '当前对话' : '全局对话'}模型</small></div>
       <label>画风<input name="style" maxlength="300" list="art-styles" placeholder="选择或输入画风" value="${esc(context.style ?? p?.style)}"></label>
-      ${parameters({ ...p, ...context })}
+      `}
+      ${parameters({ ...p, ...context },pixel)}
       <section class="art-reference">
         <div class="art-row"><strong>参考图</strong><small class="muted">可选 · 仅上传所选图片</small></div>
         <div class="actions">
@@ -95,8 +100,8 @@ window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, 
         <div class="art-ref-preview"></div>
       </section>
       ${footer}
-      <p class="muted">仅将上方描述、画风和已选参考图发给绘图服务。每次生成 1 张，可能产生费用。</p>
-      <div class="art-controls"><button class="primary" type="submit">生成图片</button>${btn('cancel','取消生成')}</div>
+      <p class="muted">仅将上方描述、${pixel?'像素图排版要求':'画风'}和已选参考图发给绘图服务。每次生成 1 张，可能产生费用。</p>
+      <div class="art-controls"><button class="primary" type="submit">${pixel?'生成像素图':'生成图片'}</button>${btn('cancel','取消生成')}</div>
     </form>`;
   }
   const list = document.createElement('datalist');
@@ -109,7 +114,7 @@ window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, 
       ${item ? `<button type="button" class="art-result" data-art="detail" data-key="${esc(item.id)}">
         <img src="${esc(url(item.image.key))}" alt="查看生成图片"></button>
         <div class="actions">${roleField ? btn('apply',roleField === 'background' ? '用作聊天背景' : '用作角色封面',item.id,'primary') : ''}
-          ${btn('detail','查看详情',item.id)}${btn('save','下载',item.id)}${btn('use-result','用作参考图',item.id)}</div>` :
+          ${btn('detail',item.kind==='pixel'?'预览动画与应用':'查看详情',item.id)}${btn('save','下载原图',item.id)}${btn('use-result','用作参考图',item.id)}</div>` :
         `<div class="art-blank"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="10" width="52" height="44" rx="8"/><circle cx="41" cy="23" r="5"/><path d="M6 44l14-14 14 14 7-7 17 13"/></svg>
           <strong>画面预览</strong><small>生成后自动保存至画廊</small></div>`}
       <div class="art-wait" role="status">绘图中… 可以离开页面，完成后到画廊查看</div>
@@ -117,27 +122,66 @@ window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, 
   }
   function syncBusy() {
     for (const form of document.querySelectorAll('[data-art-form="draw"]')) {
+      if (form.closest('[data-art-studio]') && !Object.hasOwn(form,'refSource') && drafts[mode].source) {
+        reference(form,drafts[mode].source).catch(err=>{ if (form.isConnected) report(form,err.message); });
+      }
       form.querySelector('[type="submit"]').disabled = busy || !form.elements.profileId.value;
       form.querySelector('[data-art="cancel"]').hidden = !busy;
       form.closest('.art-layout').classList.toggle('drawing', busy);
     }
   }
+  function studioContents() {
+    const draft = drafts[mode];
+    const context = { ...draft, kind: mode, role: roleOf(draft.roleId) };
+    return drawForm(context) + resultPanel(artOf(previews[mode]));
+  }
   function studio() {
-    const context = { ...draft, kind: 'studio', role: roleOf(draft.roleId) };
     return pageLayout(`<button data-page="plaza">‹ 广场</button><h1>绘图工作台</h1><button data-page="gallery">画廊</button>`,
-      `<div class="art-layout">${drawForm(context)}${resultPanel(artOf(previewId))}</div>`);
+      `<label class="art-mode">绘图模式<select data-art-mode>${options(modes,mode)}</select></label>
+      <div class="art-layout" data-art-studio>${studioContents()}</div>`);
+  }
+  function switchMode(value) {
+    if (!Object.hasOwn(modes,value) || mode===value) return;
+    const layout=document.querySelector('[data-art-studio]');
+    remember(layout.querySelector('form'));
+    const previous=drafts[mode];
+    mode=value;
+    if (mode==='pixel' && !Object.hasOwn(drafts.pixel,'prompt')) {
+      const role=roleOf(previous.roleId);
+      drafts.pixel={profileId:previous.profileId,quality:previous.quality,roleId:role?.id,
+        prompt:pixelAppearance(role),source:role?.cover?.key};
+    }
+    layout.innerHTML=studioContents();
+    syncBusy();
   }
   function openComposer(context) {
     composer.context = context;
     composer.innerHTML = `<div class="art-row"><h2>${esc(context.title)}</h2>${btn('close','关闭')}</div>
       <div class="art-layout">${drawForm(context)}${resultPanel()}</div>`;
-    composer.showModal();
+    if (!composer.open) composer.showModal();
+    composer.scrollTop=0;
     syncBusy();
   }
 
   function appearance(role) {
     if (!role) return '';
     return [role.name, role.appearance || role.prompt?.slice(0, 1200)].filter(Boolean).join('，');
+  }
+  function pixelAppearance(role) {
+    return role ? [role.name,role.appearance || role.description].filter(Boolean).join('，') : '';
+  }
+  async function pixelComposer(role,item,redraw=false) {
+    if (!state().roles.length) throw new Error('请先创建或导入一张角色卡');
+    const draft=drafts.pixel;
+    const profileId=composer.open ? composer.querySelector('form').elements.profileId.value : draft.profileId;
+    openComposer({title:kinds.pixel,kind:'pixel',role,profileId,prompt:item?.prompt ?? pixelAppearance(role),
+      quality:item?.quality || draft.quality || profile(profileId)?.quality || 'auto'});
+    const form=composer.querySelector('form');
+    const key=redraw ? item.image.key : role?.cover?.key;
+    if (key) {
+      try { await reference(form,key); }
+      catch (err) { if (form.isConnected) report(form,'参考图加载失败，请重新选择。'+err.message); }
+    }
   }
   function story(session, index) {
     const message = session.messages[index];
@@ -168,17 +212,22 @@ window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, 
   // 上传前重新编码，避免把角色卡 PNG 内嵌的设定、对话等元数据发给服务商。
   async function reference(form, source) {
     const revision = form.refRevision = (form.refRevision || 0) + 1;
+    form.refSource = source;
+    remember(form);
     form.reference = '';
     form.querySelector('.art-ref-preview').replaceChildren();
     if (!source) { form.refPending = false; return; }
     form.refPending = true;
     const image = new Image();
-    let objectUrl;
     try {
       if (source instanceof File) {
         if (source.size > 8 * 1024 * 1024) throw new Error('参考图不能超过 8 MB');
-        objectUrl = URL.createObjectURL(source);
-        image.src = objectUrl;
+        image.src = await new Promise((resolve,reject)=>{
+          const reader=new FileReader();
+          reader.onload=()=>resolve(reader.result);
+          reader.onerror=()=>reject(new Error('无法读取参考图'));
+          reader.readAsDataURL(source);
+        });
       } else image.src = await call('artAction','reference',source);
       await image.decode();
       const canvas = document.createElement('canvas');
@@ -194,7 +243,6 @@ window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, 
       form.reference = encoded.split(',')[1];
       form.querySelector('.art-ref-preview').innerHTML = `<img src="${encoded}" alt="参考图">${btn('clear-ref','移除参考图')}`;
     } finally {
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
       if (revision === form.refRevision) form.refPending = false;
     }
   }
@@ -226,17 +274,44 @@ window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, 
   function showDetail(id) {
     const item = artOf(id);
     if (!item) return;
+    const pixel=item.kind==='pixel';
+    const role=roleOf(item.roleId);
     detail.dataset.id = id;
     detail.innerHTML = `<div class="art-row"><h2>${esc(kinds[item.kind])}</h2>${btn('close','关闭')}</div>
-      <img class="art-full" alt="生成原图" src="${esc(url(item.image.key))}">
+      ${pixel ? `<section class="art-sheet">
+        <div class="art-row"><strong>${esc(role?.name || item.roleName)} · 动画预览</strong><small>4 列 × 6 行 · 每帧 48 × 48</small></div>
+        <div class="art-frames" role="status">正在去底色并对齐 24 帧…</div>
+        <small class="muted">请检查六组动作是否完整、方向正确。应用后会替换该角色在所有大世界的像素形象，保留原封面。</small>
+        <div class="actions" hidden>${role ? btn('apply-pixel','应用到「'+role.name+'」',id,'primary') : '<small>原角色卡已删除</small>'}${btn('save-pixel','下载透明 PNG',id)}</div>
+        <output></output></section><details><summary>查看生成原图</summary>` : ''}
+      <img class="art-full" alt="生成原图" src="${esc(url(item.image.key))}">${pixel?'</details>':''}
       <div class="actions">${btn('favorite',item.favorite ? '★ 已收藏' : '☆ 收藏',id)}${btn('save','下载原图',id)}
        ${btn('reuse','复用提示词',id)}${btn('redraw','参考此图重绘',id)}</div>
       <p class="muted">${esc(item.model)} · ${esc(sizes[item.size])} · ${esc(qualities[item.quality])} · ${item.usedReference ? '参考图 · ' : ''}${esc(new Date(item.createdAt).toLocaleString())}</p>
       <details><summary>绘图提示词</summary><p class="art-prompt">${esc(item.prompt)}${item.style ? '\n画风：' + esc(item.style) : ''}</p></details>
-      ${state().roles.length ? `<label>应用到角色<select name="assign"><option value="">选择角色</option>${options(names(state().roles),item.roleId)}</select></label>
+      ${!pixel && state().roles.length ? `<label>应用到角色<select name="assign"><option value="">选择角色</option>${options(names(state().roles),item.roleId)}</select></label>
         ${btn('cover','设为角色封面',id)}` : ''}
       ${footer}<footer>${btn('delete','从画廊删除',id,'danger')}</footer>`;
     if (!detail.open) detail.showModal();
+    detail.scrollTop=0;
+    if (pixel) loadSheet(detail.querySelector('.art-sheet'),item);
+  }
+  async function loadSheet(section,item) {
+    const frames=section.querySelector('.art-frames');
+    try {
+      const source=await call('artAction','reference',item.image.key);
+      if (!section.isConnected) return;
+      const sheet=await window.artPixels.prepare(source);
+      if (!section.isConnected) return;
+      await window.artPixels.preview(frames,sheet);
+      section.sheet=sheet;
+      section.querySelector('.actions').hidden=false;
+    } catch (err) {
+      if (!section.isConnected) return;
+      frames.textContent='无法预览动画';
+      section.nextElementSibling.open=true;
+      report(detail,err.message);
+    }
   }
   function updatePreview(form, item) {
     const layout = form.closest('.art-layout');
@@ -249,12 +324,13 @@ window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, 
     return input;
   }
   function remember(form) {
-    if (form && !composer.contains(form)) draft = { ...formData(form), roleText: form.roleText ?? draft.roleText };
+    if (!form?.closest('[data-art-studio]')) return;
+    drafts[mode] = { ...formData(form), roleText: form.roleText ?? drafts[mode].roleText, source:form.refSource };
   }
   async function generate(form) {
     if (busy) return;
     if (form.refPending) throw new Error('参考图读取中，请稍候');
-    const context = composer.contains(form) ? composer.context : {};
+    const context = composer.contains(form) ? composer.context : {kind:form.dataset.kind};
     const params = formData(form);
     if (!params.prompt.trim()) throw new Error('请填写画面描述');
     remember(form);
@@ -262,7 +338,7 @@ window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, 
     syncBusy();
     try {
       const item = await call('drawImage', { ...params, kind: context.kind, target: context.target,
-        reference: form.reference || undefined, roleId: context.kind === 'studio' ? params.roleId : context.role?.id });
+        reference: form.reference || undefined, roleId: params.roleId ?? context.role?.id });
       const data = state();
       if (!artOf(item.id)) data.gallery = [item, ...data.gallery];
       if (item.target) {
@@ -282,8 +358,14 @@ window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, 
           }
         }
       }
-      if (!context.target && !context.roleForm) previewId = item.id;
-      if (form.isConnected) updatePreview(form,item);
+      if (!context.target && !context.roleForm) previews[context.kind] = item.id;
+      if (!form.isConnected && currentPage()==='studio' && mode===context.kind) {
+        form=document.querySelector('[data-art-studio] form') || form;
+      }
+      if (form.isConnected) {
+        updatePreview(form,item);
+        if (item.kind==='pixel' && (!composer.open || composer.contains(form)) && !detail.open && !config.open) showDetail(item.id);
+      }
       else {
         if (currentPage() === 'gallery') render();
         flash('图片已生成，可到画廊查看');
@@ -318,6 +400,7 @@ window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, 
   });
   document.addEventListener('change', async event => {
     const el = event.target, form = el.form;
+    if (el.matches('[data-art-mode]')) return switchMode(el.value);
     if (el.matches('[data-art-filter]')) { filter = el.value; return render(); }
     if (el.matches('[data-art-role]')) { roleFilter = el.value; return render(); }
     if (form?.dataset.artForm !== 'draw') return;
@@ -325,15 +408,22 @@ window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, 
       if (el.name === 'profileId') {
         const p = profile(el.value);
         form.querySelector('.art-service').textContent = p.model + ' · ' + new URL(p.address).host;
-        for (const k of ['size','quality','style']) form.elements[k].value = p[k];
+        for (const k of ['size','quality','style']) {
+          if (form.elements[k] && !form.elements[k].disabled) form.elements[k].value = p[k];
+        }
       }
       if (el.name === 'roleId') {
         const role = roleOf(el.value);
-        const old = form.roleText ?? draft.roleText;
+        form.querySelector('[data-art="use-role"]').hidden = !role?.cover?.key;
+        if (form.dataset.kind==='pixel') {
+          if (composer.contains(form)) composer.context.role=role;
+          form.elements.prompt.value=pixelAppearance(role);
+          return await reference(form,role?.cover?.key);
+        }
+        const old = form.roleText ?? (composer.contains(form) ? undefined : drafts[mode].roleText);
         if (old && form.elements.prompt.value.startsWith(old)) form.elements.prompt.value = form.elements.prompt.value.slice(old.length);
         form.roleText = role ? appearance(role) + '\n' : '';
         form.elements.prompt.value = form.roleText + form.elements.prompt.value;
-        form.querySelector('[data-art="use-role"]').hidden = !role?.cover?.key;
         await reference(form,null);
       }
       if (el.name === 'upload' && el.files[0]) {
@@ -356,6 +446,24 @@ window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, 
       prompt:'清晨窗边的一盆薄荷，柔和自然光，浅色背景。', quality:'low', size:'1024x1024' });
     if (action === 'cancel') return call('cancelImage');
     if (action === 'detail') return showDetail(id);
+    if (action === 'apply-pixel' || action === 'save-pixel') {
+      const section=button.closest('.art-sheet');
+      const item=artOf(id);
+      if (!section.sheet || !item) throw new Error('请重新打开像素图预览');
+      if (action === 'save-pixel') return call('artAction','downloadPixel',id,item.roleId,section.sheet);
+      const role=roleOf(item.roleId);
+      if (!role) throw new Error('关联的角色卡已不存在');
+      if (role.pixel?.startsWith('data:') && role.pixel!==section.sheet && !button.dataset.confirm) {
+        button.dataset.confirm='yes';
+        button.textContent='确认替换已有自定义形象';
+        return;
+      }
+      await call('artAction','applyPixel',id,role.id,section.sheet);
+      role.pixel=section.sheet;
+      button.hidden=true;
+      section.querySelector('output').textContent='已更新「'+role.name+'」的大世界形象';
+      return;
+    }
     if (action === 'clear-ref') return reference(form,null);
     if (action === 'use-result') return reference(form,artOf(id).image.key);
     if (action === 'use-role') {
@@ -379,6 +487,7 @@ window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, 
     if (action === 'reuse' || action === 'redraw') {
       const item = artOf(id);
       detail.close();
+      if (item.kind==='pixel') return pixelComposer(roleOf(item.roleId),item,action==='redraw');
       if (!composer.open) {
         openComposer({ title:'再次绘制', kind:'studio', role:roleOf(item.roleId),
           prompt:item.prompt, style:item.style, size:item.size, quality:item.quality });
@@ -401,7 +510,7 @@ window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, 
     } else if (action === 'favorite' || action === 'cover' || action === 'confirm-delete') {
       await call('artAction',action === 'confirm-delete' ? 'delete' : action,id,detail.querySelector('select')?.value);
       if (action === 'confirm-delete') {
-        if (id === previewId) previewId = null;
+        for (const key of Object.keys(previews)) if (previews[key]===id) delete previews[key];
         detail.close();
         for (const node of document.querySelectorAll('.art-result')) {
           if (node.dataset.key === id) node.closest('.art-preview').outerHTML = resultPanel();

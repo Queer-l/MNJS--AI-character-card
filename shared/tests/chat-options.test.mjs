@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createStoreWithStorage } from '../core/store.mjs';
 import { createWorkspace } from '../core/workspace.mjs';
-import { buildRequest, modelRequest } from '../../desktop/src/model-client.cjs';
+import { buildRequest, fallbackLevel, modelRequest } from '../../desktop/src/model-client.cjs';
 
 const profile = { format:'chat', name:'日常', model:'test', address:'https://example.invalid/v1', key:'dummy' };
-const defaults = { reasoningEffort:'low', replyFormat:'text', showStats:'on' };
+const defaults = { reasoningEffort:'low', showStats:'on' };
 const done = () => new Promise(resolve => setImmediate(resolve));
 
 function fixture() {
@@ -17,7 +17,7 @@ function fixture() {
   const outputs = [];
   createWorkspace({store, notify:event=>events.push(event), modelRequest(config, timeout, delta) {
     calls.push(config);
-    const raw = outputs.shift() ?? (config.plainReply ? '纯文本' : '{"reply":"结构化"}');
+    const raw = outputs.shift() ?? '纯文本';
     delta?.('开始');
     return { result:Promise.resolve(raw), usage:{outputTokens:calls.length*10} };
   }}).register((name,fn)=>{api[name]=fn;});
@@ -28,7 +28,7 @@ function fixture() {
   return { store, open, api, calls, events, outputs, a, b };
 }
 
-test('同模型下对话逐项覆盖和恢复，分支与重启保留设置，旧版继续用 JSON', async () => {
+test('同模型下对话逐项覆盖和恢复，分支与重启保留设置，忽略旧版格式选项', async () => {
   const {store,open,api,calls,a,b} = fixture();
   const id = api.newSession(), other = api.newSession();
   api.setSessionProfile(id, null, {reasoningEffort:'medium',showStats:'off'});
@@ -37,7 +37,8 @@ test('同模型下对话逐项覆盖和恢复，分支与重启保留设置，�
   await done();
   assert.equal(calls[0].reasoningEffort,'medium');
   assert.equal(calls[0].schemaType,'none');
-  assert.equal(calls[0].includeUsage,false);
+  // 隐藏单条回复统计时仍为模型配置采集回传用量。
+  assert.equal(calls[0].includeUsage,true);
   assert.doesNotMatch(calls[0].system,/只返回一个 JSON/);
   const branch = api.branchSession(id,1);
   assert.deepEqual(open().getSession(branch).chatOptions,{reasoningEffort:'medium',showStats:'off'});
@@ -48,7 +49,8 @@ test('同模型下对话逐项覆盖和恢复，分支与重启保留设置，�
   api.setSessionProfile(id, null, {reasoningEffort:'',replyFormat:'json'});
   api.regenerate(id,1);
   await done();
-  assert.equal(calls[2].schemaType,'conversation');
+  assert.equal(calls[2].schemaType,'none');
+  assert.equal(store.getSession(id).chatOptions.replyFormat,undefined);
   assert.equal(calls[2].reasoningEffort,'low');
   const answer = store.getSession(id).messages[1];
   assert.equal(answer.stats.outputTokens,30);
@@ -59,15 +61,15 @@ test('同模型下对话逐项覆盖和恢复，分支与重启保留设置，�
   api.setSessionProfile(id,b.id,{});
   api.send(id,'旧配置');
   await done();
-  assert.equal(calls[3].schemaType,'conversation');
+  assert.equal(calls[3].schemaType,'none');
   assert.equal(calls[3].reasoningEffort,undefined);
   assert.ok(!JSON.stringify(calls[3].messages).includes('outputTokens'));
-  assert.throws(()=>api.setSessionProfile(id,a.id,{replyFormat:'bad'}),/无效/);
+  assert.throws(()=>api.setSessionProfile(id,a.id,{showStats:'bad'}),/无效/);
   assert.throws(()=>api.saveProfile({...profile,chatOptions:{reasoningEffort:'bad'}}),/无效/);
   assert.equal(store.sessionProfileId(id),b.id);
 });
 
-test('纯文本遵守字数约束但不发修复请求，结构化修复累计 Token', async () => {
+test('纯文本遵守字数约束，普通正文直接提交且只统计一次请求', async () => {
   const {api, calls, store, outputs, events} = fixture();
   const id=api.newSession();
   api.saveGeneral({maxReply:4});
@@ -78,12 +80,62 @@ test('纯文本遵守字数约束但不发修复请求，结构化修复累计 T
   assert.ok(events.some(e=>e.type==='error' && /超出/.test(e.message)));
   assert.equal(store.getSession(id).messages.length,0);
   api.setSessionProfile(id,null,{replyFormat:'json'});
-  outputs.push('格式错误','{"reply":"修复"}');
+  outputs.push('普通正文');
   api.send(id,'你好');
   await done();
-  const {stats} = store.getSession(id).messages[1];
-  assert.equal(stats.outputTokens,50);
-  assert.equal(stats.repaired,true);
+  const {stats,text} = store.getSession(id).messages[1];
+  assert.equal(text,'普通正文');
+  assert.equal(calls.length,2);
+  assert.equal(stats.outputTokens,20);
+  assert.equal(stats.requests,1);
+  assert.equal(stats.repaired,undefined);
+});
+
+test('所有模型直出对话，DeepSeek 记忆整理仍用 json_object，旧配置无法切回 JSON',async()=>{
+  const {api,store,calls,outputs,events,b}=fixture();
+  api.saveProfile({...profile,id:b.id,model:'vendor/DeepSeek-V4-Flash'});
+  api.activateProfile(b.id);
+  const id=api.newSession();
+  outputs.push('一段正文');
+  api.send(id,'你好');await done();
+  const body=i=>JSON.parse(buildRequest(calls[i]).body);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].plainReply,true);
+  assert.equal(body(0).response_format,undefined);
+  assert.equal(store.getSession(id).messages[1].text,'一段正文');
+  assert.ok(!events.some(e=>e.type==='repair'));
+  outputs.push('{"shortSummary":"短","longSummary":"长"}');
+  api.summarizeNow(id);await done();
+  assert.equal(calls[1].schemaType,'memory');
+  assert.deepEqual(body(1).response_format,{type:'json_object'});
+  api.setSessionProfile(id,null,{replyFormat:'json'});
+  api.send(id,'指定 JSON');await done();
+  assert.equal(calls[2].schemaType,'none');
+  assert.equal(body(2).response_format,undefined);
+  api.saveProfile({...profile,id:b.id,address:'https://api.deepseek.com/v1',model:'alias',chatOptions:{replyFormat:'json'}});
+  api.setSessionProfile(id,null,{replyFormat:'auto'});
+  api.send(id,'自动');await done();
+  assert.equal(calls[3].plainReply,true);
+  api.saveProfile({...profile,id:b.id,name:'DeepSeek',model:'other'});
+  api.send(id,'切换');await done();
+  assert.equal(body(4).response_format,undefined);
+  assert.equal(calls[4].plainReply,true);
+  assert.equal(api.load().profiles.find(p=>p.id===b.id).chatOptions.replyFormat,undefined);
+});
+
+test('仅格式参数被拒绝时降级，DeepSeek 已从 json_object 开始不会重复请求同一格式', async t=>{
+  const error='response_format type is unavailable';
+  assert.equal(fallbackLevel(profile,0,400,error),1);
+  assert.equal(fallbackLevel(profile,0,503,error),-1);
+  assert.equal(fallbackLevel(profile,0,400,'model unavailable'),-1);
+  const formats=[];
+  t.mock.method(globalThis,'fetch',async (_,options)=>{
+    formats.push(JSON.parse(options.body).response_format?.type);
+    if (formats.length===1) return new Response(error,{status:422});
+    return Response.json({choices:[{message:{content:'{"reply":"OK"}'}}]});
+  });
+  await modelRequest({...profile,preferJsonObject:true},2000).result;
+  assert.deepEqual(formats,['json_object',undefined]);
 });
 
 test('三种协议的推理参数与结构化输出并存，自动档不附加推理参数', () => {
@@ -102,7 +154,7 @@ test('流式纯文本立即预览正文，过滤开头思考段，并读取实�
     {choices:[{delta:{content:'<think>思考'}}]},
     {choices:[{delta:{content:'</think>你好'}}]},
     {choices:[{delta:{content:'！'},finish_reason:'stop'}]},
-    {choices:[],usage:{completion_tokens:42}}
+    {choices:[],usage:{prompt_tokens:200,completion_tokens:42,prompt_tokens_details:{cached_tokens:125}}}
   ];
   t.mock.method(globalThis,'fetch',async (_,init)=>{
     const body=JSON.parse(init.body);
@@ -114,7 +166,7 @@ test('流式纯文本立即预览正文，过滤开头思考段，并读取实�
   const req=modelRequest({...profile,plainReply:true,schemaType:'none',includeUsage:true},2000,s=>deltas.push(s));
   await req.result;
   assert.equal(deltas[0],'你好');
-  assert.equal(req.usage.outputTokens,42);
+  assert.deepEqual(req.usage,{inputTokens:200,outputTokens:42,cachedTokens:125});
 });
 
 test('中转站拒绝流式用量时仅移除统计参数重试一次，保留推理强度和回复格式', async t => {
@@ -135,14 +187,16 @@ test('中转站拒绝流式用量时仅移除统计参数重试一次，保留�
 
 test('Responses 和 Anthropic 的流式用量来自服务商，正文正常结束', async t => {
   const events = {
-    responses:[{type:'response.output_text.delta',delta:'好'},{type:'response.completed',response:{usage:{output_tokens:23}}}],
-    anthropic:[{type:'content_block_delta',delta:{text:'好'}},{type:'message_delta',usage:{output_tokens:23}},{type:'message_stop'}]
+    responses:[{type:'response.output_text.delta',delta:'好'},{type:'response.completed',response:{usage:{
+      input_tokens:200,input_tokens_details:{cached_tokens:100},output_tokens:23}}}],
+    anthropic:[{type:'message_start',message:{usage:{input_tokens:75,cache_creation_input_tokens:25,cache_read_input_tokens:100,output_tokens:1}}},
+      {type:'content_block_delta',delta:{text:'好'}},{type:'message_delta',usage:{output_tokens:23}},{type:'message_stop'}]
   };
   t.mock.method(globalThis,'fetch',async url=>new Response(events[url].map(x=>'data: '+JSON.stringify(x)+'\n\n').join(''),
     {headers:{'content-type':'text/event-stream'}}));
   for (const format of Object.keys(events)) {
     const req = modelRequest({format,url:format,plainReply:true,schemaType:'none'},2000);
     assert.equal(await req.result,'好');
-    assert.equal(req.usage.outputTokens,23);
+    assert.deepEqual(req.usage,{inputTokens:200,outputTokens:23,cachedTokens:100});
   }
 });

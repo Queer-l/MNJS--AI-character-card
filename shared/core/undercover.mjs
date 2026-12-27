@@ -1,3 +1,4 @@
+import { registerTable } from './game-table.mjs';
 import { integer, objectSchema, requestStructuredOutput, stringSchema } from './model-output.mjs';
 
 // 每组四条共通描述，两侧各八条特征。三轮最多需要 5 + 4 + 3 条本地发言。
@@ -203,36 +204,15 @@ async function vote(game, target, deps) {
 }
 
 export function registerUndercover(handle, deps) {
-  const { store } = deps;
-  let busy = false;
-  const save = game => {
-    game.token = store.newId();
-    store.update(next => { next.undercover = game; });
-    return publicGame(game);
-  };
-  function current(token) {
-    const game = store.getUndercover();
-    if (busy || (game?.token ?? null) !== token) throw new Error('对局已更新，请重新进入谁是卧底');
-    return game;
-  }
-  handle('loadUndercover', () => publicGame(store.getUndercover()));
-  handle('startUndercover', (ids, model, token) => {
-    const previous = current(token);
+  registerTable(handle, deps, 'Undercover', { publicGame, start, play });
+  function start(ids, model, mode, previous) {
     if (!Array.isArray(ids) || ids.length > 5 || new Set(ids).size !== ids.length) throw new Error('最多邀请五张不同的角色卡');
-    return save(createGame(ids.map(store.getRole), model === true, previous));
-  });
-  handle('playUndercover', async (token, target = 0, speech = '') => {
-    const game = structuredClone(current(token));
-    if (!game || game.winner) throw new Error('当前没有进行中的对局');
+    return createGame(ids.map(deps.store.getRole), model === true, previous);
+  }
+  async function play(game, target = 0, speech) {
     const allowed = options(game, game.players[0]);
     if (allowed.length ? !allowed.includes(target) : target !== 0) throw new Error('请选择有效的投票对象');
-    busy = true;
-    try {
-      game.fallback = false;
-      if (game.phase === 'speak') await speak(game, speech, deps);
-      else await vote(game, target, deps);
-      if (store.getUndercover()?.token !== token) throw new Error('对局已重置');
-      return save(game);
-    } finally { busy = false; }
-  });
+    if (game.phase === 'speak') await speak(game, speech, deps);
+    else await vote(game, target, deps);
+  }
 }

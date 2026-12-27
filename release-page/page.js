@@ -28,10 +28,14 @@ document.addEventListener('keydown', e => { if(e.key === 'Escape') showNav(false
 const shot = $('#shot');
 const dialog = $('dialog');
 const buttons = document.querySelectorAll('[data-shot]');
+const shotSizes = { town:[1420,974], cards:[1250,890], plaza:[1250,890], studio:[1250,890] };
 buttons.forEach(button => button.onclick = () => {
   buttons.forEach(tab => tab.setAttribute('aria-pressed',String(tab === button)));
-  shot.src = 'assets/' + button.dataset.shot + '.png?v=5';
-  shot.alt = button.textContent + ' · Windows 暖纸浅色主题实机截图';
+  const size = shotSizes[button.dataset.shot];
+  if (size) { shot.width = size[0]; shot.height = size[1]; }
+  shot.src = 'assets/' + button.dataset.shot + '.png?v=7';
+  shot.alt = button.dataset.alt || button.textContent + ' · Windows 暖纸浅色主题实机截图';
+  $('.caption').textContent = button.dataset.caption + ' · Windows 实机截图 · 点击放大';
 });
 function enlarge(original, poster = false) {
   const image = dialog.querySelector('img');

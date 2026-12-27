@@ -1,6 +1,19 @@
 import { field } from './store.mjs';
 import { plainReplyText } from './stream-reply.mjs';
-import { toBase64 } from './formats.mjs';
+import { fromBase64, toBase64 } from './formats.mjs';
+import { pixelSetting } from './town.mjs';
+
+function pixelPrompt(appearance) {
+  return [
+    '为俯视角像素小镇 RPG 绘制一张可直接切片的角色动画精灵图。角色外观如下，参考图仅用于还原角色。',
+    appearance,
+    '严格使用 1024×1536 竖版画布，恰好 4 列 × 6 行，共 24 个完整小人。每格 256×256，无外边距、间隔、格线、边框、文字、编号、装饰或投影。',
+    '每一行从左到右是同一动作的连续四帧。第一行正面朝下行走，第二行左侧面朝左行走，第三行右侧面朝右行走，第四行背对镜头向上行走。四帧依次左脚迈出、并步、右脚迈出、并步，手臂反向摆动。',
+    '第五行正面交谈，嘴型开合和轻微手势。第六行正面站立休息，呼吸和眨眼。每组首尾可循环。',
+    '所有格子都是同一角色，日系像素画，二头身，深色清晰轮廓，有限色阶，硬边像素块。保持发型、服装、配色和大小一致。每格仅一人，水平居中，脚底在格高的 90%，头顶和两侧留空，不得跨格。',
+    '整张图统一纯洋红色背景 #FF00FF，角色身上避开此颜色。不要场景、渐变、阴影、透明棋盘或气泡。'
+  ].join('\n');
+}
 
 // 候选回复只会追加，切换版本不改变序号。用户消息也跟随后一条回复的版本。
 export function artTarget(session, index) {
@@ -52,8 +65,9 @@ export function registerArt(handle, { store, modelRequest, imageRequest, readIma
     if (!imageRequest) throw new Error('当前平台未接入绘图服务');
     const config = store.artProfile(input.profileId);
     const prompt = field(input.prompt, '画面描述', 8000);
-    const style = field(input.style ?? config.style, '画风', 300, false);
-    const size = input.size || config.size;
+    const pixel = input.kind === 'pixel' && !input.target;
+    const style = pixel ? '' : field(input.style ?? config.style, '画风', 300, false);
+    const size = pixel ? '1024x1536' : input.size || config.size;
     const quality = input.quality || config.quality;
     if (!['auto','1024x1024','1024x1536','1536x1024'].includes(size) ||
         !['auto','low','medium','high'].includes(quality)) throw new Error('绘图参数无效');
@@ -69,8 +83,9 @@ export function registerArt(handle, { store, modelRequest, imageRequest, readIma
       if (target.variant !== input.target.variant) throw new Error('消息版本已切换，请重新选择要绘制的消息');
       role = session.character;
     } else if (input.roleId) role = store.getRole(input.roleId);
-    const kind = target ? 'story' : ['portrait', 'background'].includes(input.kind) ? input.kind : 'studio';
-    const params = { model: config.model, prompt: style ? prompt + '\n画风：' + style : prompt,
+    if (pixel && !role) throw new Error('请选择要生成像素形象的角色');
+    const kind = target ? 'story' : ['portrait', 'background', 'pixel'].includes(input.kind) ? input.kind : 'studio';
+    const params = { model: config.model, prompt: pixel ? pixelPrompt(prompt) : style ? prompt + '\n画风：' + style : prompt,
       size, quality, n: 1, output_format: 'png' };
     const url = config.address + (reference ? '/images/edits' : '/images/generations');
     const current = { request: imageRequest({ url, key: config.key, params, reference }, config.timeout * 1000) };
@@ -90,7 +105,20 @@ export function registerArt(handle, { store, modelRequest, imageRequest, readIma
     } finally { job = null; }
   });
 
-  handle('artAction', (action, id, roleId) => {
+  handle('artAction', (action, id, roleId, sheet) => {
+    if (action === 'applyPixel' || action === 'downloadPixel') {
+      const item = getItem(id);
+      if (item.kind !== 'pixel' || !sheet?.startsWith?.('data:image/png;base64,')) throw new Error('请先生成像素形象');
+      const pixel = pixelSetting(sheet);
+      if (action === 'downloadPixel') {
+        return saveArtFile('MNJS-pixel-' + item.image.key.slice(0,12) + '.png', fromBase64(pixel.split(',')[1]), '精灵图', ['png']);
+      }
+      return store.update(next => {
+        const role = next.roles.find(r => r.id === item.roleId && r.id === roleId);
+        if (!role) throw new Error('关联的角色卡已不存在');
+        role.pixel = pixel;
+      });
+    }
     if (action === 'reference' || action === 'download') {
       const image = action === 'reference' ? { key: id } : getItem(id).image;
       if (!/^[a-f0-9]{64}\.(png|jpg)$/.test(image.key)) throw new Error('请选择本地图片');

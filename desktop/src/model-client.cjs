@@ -26,6 +26,12 @@ function list(value) {
 }
 
 const { extractStreamingReply, plainReplyText } = require('../../shared/core/stream-reply.mjs');
+const { normalizeUsage } = require('../../shared/core/model-usage.mjs');
+
+function initialLevel(config) {
+  if (config?.schemaType === 'none') return 2;
+  return config?.preferJsonObject && config.format === 'chat' ? 1 : 0;
+}
 
 /**
  * 按指定协议格式与结构化输出兼容级别构造 HTTP 请求配置。
@@ -33,7 +39,7 @@ const { extractStreamingReply, plainReplyText } = require('../../shared/core/str
  * @param {number} [compatibilityLevel=0] 0=json_schema，1=json_object，2=纯文本无约束
  * @returns {{ url: string, format: string, test: boolean, headers: Record<string, string>, body: string }}
  */
-function buildRequest(config, compatibilityLevel = 0) {
+function buildRequest(config, compatibilityLevel = initialLevel(config)) {
   const test = config?.test === true;
   const schemaType = config?.schemaType ?? (test ? 'test' : 'conversation');
   const format = text(config, 'format');
@@ -144,7 +150,7 @@ function fallbackLevel(request, level, status, errorBody) {
   const formatParameter = ['response_format', 'json_schema', 'json_object', 'output_config', 'text.format']
     .some(token => error.includes(token));
   const unsupported = [
-    'unsupported', 'not supported', 'unknown', 'unrecognized', 'unexpected',
+    'unsupported', 'not supported', 'unavailable', 'unknown', 'unrecognized', 'unexpected',
     'not permitted', 'extra_forbidden', 'not allowed', 'invalid parameter', '不支持', '未知参数'
   ].some(token => error.includes(token));
   if (!formatParameter || !unsupported) return -1;
@@ -228,10 +234,14 @@ async function readBodyLimited(response) {
   }
 }
 
-function readUsage(value, usage) {
+function readUsage(value, raw) {
   const counts = value?.response?.usage ?? value?.usage ?? value?.message?.usage;
-  const output = counts?.output_tokens ?? counts?.completion_tokens;
-  if (Number.isSafeInteger(output) && output >= 0) usage.outputTokens = output;
+  if (!counts) return;
+  for (const [key, count] of Object.entries(counts)) {
+    if (Number.isSafeInteger(count) && count >= 0) raw[key] = count;
+  }
+  const cached = counts.input_tokens_details?.cached_tokens ?? counts.prompt_tokens_details?.cached_tokens;
+  if (Number.isSafeInteger(cached) && cached >= 0) raw.cached_tokens = cached;
 }
 
 async function readEventStream(response, format, onDelta, plain, usage) {
@@ -346,7 +356,7 @@ async function readEventStream(response, format, onDelta, plain, usage) {
  * @returns {{ result: Promise<string>, cancel: () => void }}
  */
 function modelRequest(payload, timeout, onDelta) {
-  const usage = {};
+  const usage = {}, rawUsage = {};
   const controller = new AbortController();
   let abortReason = null;
   let timer = setTimeout(() => {
@@ -356,7 +366,7 @@ function modelRequest(payload, timeout, onDelta) {
 
   const run = async () => {
     try {
-      let level = 0;
+      let level = initialLevel(payload);
       while (true) {
         const model = buildRequest(payload, level);
         const response = await fetch(model.url, {
@@ -392,10 +402,10 @@ function modelRequest(payload, timeout, onDelta) {
         const streaming = contentType.includes('text/event-stream');
         let output;
         if (streaming) {
-          output = await readEventStream(response, model.format, onDelta, payload.plainReply, usage);
+          output = await readEventStream(response, model.format, onDelta, payload.plainReply, rawUsage);
         } else {
           const json = JSON.parse(await readBodyLimited(response));
-          readUsage(json, usage);
+          readUsage(json, rawUsage);
           output = responseText(model.format, json);
         }
 
@@ -413,6 +423,7 @@ function modelRequest(payload, timeout, onDelta) {
       if (error instanceof TypeError) throw new Error('网络连接中断或无法连接供应商');
       throw new Error('无法解析供应商响应或请求配置无效');
     } finally {
+      Object.assign(usage, normalizeUsage(rawUsage));
       clearTimeout(timer);
     }
   };

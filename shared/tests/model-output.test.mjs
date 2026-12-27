@@ -93,8 +93,8 @@ test('角色补全优先保留草稿，失败时保留原始回复和两次响�
   assert.equal(calls.length,2);
 });
 
-test('对话修复失败保留草稿、旧记忆和原始输出',async () => {
-  const {api,store,events,calls} = fixture({reply:'回答'},'坏回复','仍无效');
+test('对话只有思考内容时保留草稿和旧记忆，不发修复请求',async () => {
+  const {api,store,events,calls} = fixture('回答','<think>隐藏内容</think>');
   const id = api.newSession();
   api.send(id,'第一轮');
   await tick();
@@ -105,17 +105,18 @@ test('对话修复失败保留草稿、旧记忆和原始输出',async () => {
   assert.equal(chat.messages.length,2);
   assert.equal(chat.longSummary,'长');
   assert.equal(chat.draft,'第二轮');
-  assert.equal(events.find(e=>e.type==='error').originalOutput,'坏回复');
-  assert.equal(calls.length,3);
+  assert.match(events.find(e=>e.type==='error').message,/有效正文/);
+  assert.equal(calls.length,2);
+  assert.equal(chat.recovery,undefined);
 });
 
-test('取消正在进行的修复不会写入迟到的结果',async () => {
+test('取消正在进行的对话不会写入迟到的结果',async () => {
   let stopped = false;
-  const {api,store,events} = fixture('bad',()=> {
+  const {api,store,events} = fixture(()=> {
     let finish;
     return {result:new Promise(resolve=>{finish=resolve;}),cancel() {
       stopped = true;
-      finish('{"shortSummary":"短","longSummary":"长","reply":"答"}');
+      finish('答');
     }};
   });
   const id=api.newSession();
@@ -125,7 +126,7 @@ test('取消正在进行的修复不会写入迟到的结果',async () => {
   await tick();
   assert.ok(stopped);
   assert.equal(store.getSession(id).messages.length,0);
-  assert.deepEqual(events.map(e=>e.type),['repair','done']);
+  assert.deepEqual(events.map(e=>e.type),['done']);
 });
 
 test('网络失败直接返回，不把传输问题当作格式错误',async () => {

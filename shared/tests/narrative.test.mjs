@@ -21,7 +21,7 @@ function fixture(options={},general={summaryRounds:0}) {
   const store=open(), calls=[], api={}, responses=[], events=[];
   createWorkspace({store,notify:e=>events.push(e),modelRequest:p=>{
     calls.push(p);
-    const next=responses.shift() ?? {reply:sample};
+    const next=responses.shift() ?? sample;
     return { result:Promise.resolve(typeof next==='string'?next:JSON.stringify(next)) };
   }}).register((k,f)=>{api[k]=f;});
   api.saveProfile({...profile,chatOptions:options});
@@ -47,13 +47,14 @@ test('防重复聚焦助手，识别首尾、布局、问句和动作；轻度�
   assert.deepEqual(repetitionHints([{role:'assistant',text:'【好感度：20】'},{role:'assistant',text:'【好感度：20】'}]),[]);
 });
 
-test('普通发送不会多发请求，不把防重复记录写入用户消息',async()=>{
+test('普通发送不会多发请求，防重复提示只随本轮发送，不写入会话',async()=>{
   const {send,calls,store,id}=fixture();
   await send();await send();await send();
   assert.equal(calls.length,3);
-  assert.doesNotMatch(calls[1].system,/近期重复特征/);
-  assert.match(calls[2].system,/近期重复特征/);
-  assert.deepEqual(calls[2].messages.at(-1),{role:'user',text:'继续'});
+  assert.equal(calls[1].system,calls[2].system);
+  assert.deepEqual(calls[1].messages.at(-1),{role:'user',text:'继续'});
+  assert.match(calls[2].messages.at(-1).text,/近期重复特征.*\n\n【用户原文】\n继续$/);
+  assert.deepEqual(store.getSession(id).messages[4],{role:'user',text:'继续'});
   assert.equal(store.getSession(id).messages.length,6);
 });
 
@@ -93,7 +94,7 @@ test('采样逐项继承，分支、重启、恢复备份不丢失，额外惩�
 });
 
 test('自定义长度覆盖模型与全局限制，并实际校验纯文本',async()=>{
-  const {api,id,calls,send,responses,events}=fixture({lengthMode:'manual',minReply:100,replyFormat:'text'},{minReply:50});
+  const {api,id,calls,send,responses,events}=fixture({lengthMode:'manual',minReply:100},{minReply:50});
   api.setSessionProfile(id,null,{lengthMode:'manual',maxReply:3});
   responses.push('成功','超出长度限制');
   await send();await send();
@@ -116,7 +117,9 @@ test('世界书优先级、直接命中、预算、冷却、用户模式与角�
   assert.equal(parseCharacterCard(roleToCardV2(card)).lorebook[1].priority,8);
   const {api,id,calls,send,store}=fixture({loreCooldown:1});
   await send('灯塔');await send();
-  assert.match(calls[0].system,/七点亮灯/);assert.doesNotMatch(calls[1].system,/七点亮灯/);
+  assert.equal(calls[0].system,calls[1].system);
+  assert.match(calls[0].messages[0].text,/七点亮灯/);
+  assert.doesNotMatch(JSON.stringify(calls[1].messages),/七点亮灯/);
   assert.deepEqual(store.getSession(id).messages[1].loreIndices,[0]);
   assert.ok(!JSON.stringify(calls[1].messages).includes('loreIndices'));
   api.regenerate(id,3,'书信');await tick();
@@ -126,60 +129,81 @@ test('世界书优先级、直接命中、预算、冷却、用户模式与角�
 test('首次整理提取开场与分层记忆，分支和切换候选保留各自的事实',async()=>{
   const {api,id,calls,send,store,responses}=fixture({}, {contextWindow:4000});
   const summary={shortSummary:'刚到码头',longSummary:'彼此相识',openingSummary:'海边初遇',sceneSummary:'码头',relationshipSummary:'朋友',pendingSummary:'找船'};
-  responses.push({reply:'好'},summary,{reply:'继续'},{...summary,sceneSummary:'船上',pendingSummary:'暂无'});
+  responses.push('好',summary,'继续',{...summary,sceneSummary:'船上',pendingSummary:'暂无'});
   await send('进'.repeat(2500));
   assert.equal(calls.length,2);
   const first=JSON.parse(calls[1].messages[0].text);
   assert.match(first.greeting,/开场原文/);
   assert.ok(!JSON.stringify(first).includes('角色私有设定'));
   await send('续'.repeat(2500));
-  for(const val of Object.values(summary))assert.ok(calls[2].system.includes(val));
+  assert.match(calls[2].system,/海边初遇/);
+  for(const key of ['shortSummary','longSummary','sceneSummary','relationshipSummary','pendingSummary']) {
+    assert.ok(calls[2].messages.at(-1).text.includes(summary[key]),key);
+  }
   assert.doesNotMatch(calls[2].system,/开场原文/);
   assert.equal(JSON.parse(calls[3].messages[0].text).greeting,undefined);
   assert.equal(store.getSession(api.branchSession(id,1)).sceneSummary,'码头');
   api.saveContext(id,'relationshipSummary','挚友');
   api.setSessionProfile(id,null,{greetingMode:'full'});
-  responses.push({reply:'另一条线'},{...summary,sceneSummary:'岸边'});
+  responses.push('另一条线',{...summary,sceneSummary:'岸边'});
   api.regenerate(id,3);await tick();
   assert.match(calls[4].system,/开场原文/);
-  assert.doesNotMatch(calls[4].system,/船上|挚友/);
+  assert.doesNotMatch(calls[4].messages.at(-1).text,/船上|挚友/);
   api.selectReply(id,3,0);
   assert.equal(store.getSession(id).relationshipSummary,'挚友');
   api.selectReply(id,3,1);
   assert.equal(store.getSession(id).sceneSummary,'岸边');
 });
 
-test('提示词按静态前缀、记忆层、动态尾部的顺序排列以提高缓存命中率', async () => {
+test('三种协议按变化频率由低到高排列上下文，触发词变化不改固定前缀', async () => {
   const { api, id, calls, send } = fixture({}, { autoCompact: false });
   api.saveContext(id, 'longSummary', '长期记忆内容');
+  api.saveContext(id, 'relationshipSummary', '关系记忆内容');
+  api.saveContext(id, 'pendingSummary', '待办记忆内容');
+  api.saveContext(id, 'shortSummary', '短期记忆内容');
   api.saveContext(id, 'prePrompt', '会话前置指令');
+  api.saveContext(id, 'sceneSummary', '码头见面');
+  await send('出门');
   await send('灯塔');
-  await send('灯塔');
-  await send('灯塔');
+  await send('打开书信');
   const sys = calls[2].system;
   const iRole = sys.indexOf('角色设定：');
-  const iFormat = sys.indexOf('只返回一个 JSON 对象');
+  const iFormat = sys.indexOf('直接输出本轮对话正文');
   const iPre = sys.indexOf('前置提示词：');
-  const iMem = sys.indexOf('长期总结：');
-  const iLore = sys.indexOf('触发的世界书设定：');
-  const iHints = sys.indexOf('近期重复特征');
-  assert.ok(iRole >= 0 && iRole < iFormat && iFormat < iPre && iPre < iMem && iMem < iLore && iLore < iHints, sys);
+  assert.ok(iRole >= 0 && iRole < iFormat && iFormat < iPre, sys);
+  assert.doesNotMatch(sys,/长期记忆内容|关系记忆内容|待办记忆内容|短期记忆内容|码头见面|七点亮灯|未拆封信|近期重复特征/);
+  assert.equal(calls[0].system,sys);
+  assert.equal(calls[1].system,sys);
+  for (const format of ['chat','responses','anthropic']) {
+    const body=JSON.parse(buildRequest({...calls[2],format}).body);
+    assert.ok(!body.response_format && !body.text?.format && !body.output_config?.format);
+    const messages=body.input ?? body.messages;
+    assert.equal(body.instructions ?? body.system ?? messages.shift().content,sys);
+    assert.deepEqual(messages.map(m=>m.role),['user','assistant','user','assistant','user']);
+    assert.deepEqual(messages.slice(0,-1).map(m=>m.content),['出门',sample,'灯塔',sample]);
+    const last=messages.at(-1).content;
+    const sequence=['长期总结：','人物关系：','待办与伏笔：','短期总结：','当前场景：','触发的世界书设定：','近期重复特征','【用户原文】\n打开书信'];
+    const indices=sequence.map(marker=>last.indexOf(marker));
+    assert.ok(indices.every(index=>index>=0) && indices.every((index,i)=>i===0 || indices[i-1]<index),last);
+    assert.match(last,/长期记忆内容.*关系记忆内容.*待办记忆内容.*短期记忆内容.*码头见面.*七点亮灯.*未拆封信.*近期重复特征.*【用户原文】\n打开书信$/s);
+  }
 });
 
 test('旧式总结不移除开场，定向重生成仅用一次，原稿与自定义要求不污染后续输入',async()=>{
   const {api,id,calls,send,store,responses}=fixture({}, {contextWindow:4000});
-  responses.push({reply:'原稿片段'},{shortSummary:'旧摘要',longSummary:'旧事实'});
+  responses.push('原稿片段',{shortSummary:'旧摘要',longSummary:'旧事实'});
   await send('今晚出发'+'走'.repeat(2500));
   api.saveGeneral({autoCompact:false});
   assert.throws(()=>api.regenerate(id,1,undefined,{mode:'custom',text:'  '}),/改写/);
   api.regenerate(id,1,undefined,{mode:'custom',text:'改成书信体'});await tick();
-  assert.match(calls[2].system,/原稿片段/);assert.match(calls[2].system,/改成书信体/);
-  assert.match(calls[2].messages.at(-1).text,/^今晚出发/);
+  assert.equal(calls[2].system,calls[0].system);
+  assert.match(calls[2].messages.at(-1).text,/原稿片段.*改成书信体.*【用户原文】\n今晚出发/s);
   assert.equal(store.getSession(id).messages[1].variants.length,2);
   api.selectReply(id,1,0);
   await send();
   assert.match(calls[3].system,/开场原文/);
   assert.doesNotMatch(calls[3].system,/改成书信体/);
+  assert.doesNotMatch(JSON.stringify(calls[3].messages),/改成书信体/);
   for(const mode of ['rephrase','plot','detail','concise','character'])assert.match(rewritePrompt({mode},sample),/仅本轮改写/);
   assert.throws(()=>rewritePrompt({mode:'invalid'},sample),/无效/);
 });

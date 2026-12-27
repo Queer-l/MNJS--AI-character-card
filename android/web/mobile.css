@@ -1,3 +1,5 @@
+.town .town-stick { display:grid; }
+
 @media (max-width: 640px) {
   .page-header { margin-bottom: 14px; gap: 8px; }
   h1 { font-size: calc(23px * var(--text-scale)); }

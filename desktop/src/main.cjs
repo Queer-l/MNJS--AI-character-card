@@ -301,6 +301,7 @@ if (!app.requestSingleInstanceLock()) {
     const bundled = fs.readdirSync(pluginDirectory).filter(name => name.endsWith('.json'))
       .map(name => JSON.parse(fs.readFileSync(path.join(pluginDirectory, name), 'utf8')));
     workspace = createWorkspace({
+      townMap: require('../../shared/web/town-map.js'),
       store, modelRequest, saveImage, saveAudio, saveText, saveBinary,
       imageRequest: (config, timeout) => imageRequest(config, timeout, saveImage),
       readImageBytes, writeImageBytes, cleanupUnusedImages, cleanupUnusedAudio, ttsRequest, notify,
@@ -312,7 +313,7 @@ if (!app.requestSingleInstanceLock()) {
       }
     });
     workspace.register(handle);
-    registerBallArena(handle, { store, modelRequest, isEmbeddedPluginURL });
+    registerBallArena(handle, { store, modelRequest: workspace.modelRequest, isEmbeddedPluginURL });
     handle('ballArenaPortraits', (url, roleIds) => {
       if (!isEmbeddedPluginURL(url) || !Array.isArray(roleIds) || roleIds.length < 3 || roleIds.length > 5) {
         throw new Error('请从球球大战中选择 3 至 5 张角色卡');
