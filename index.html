@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MNJS 模拟角色 · AI 角色对话与小说创作</title>
-  <meta name="description" content="用 MNJS 创建角色，探索故事分支，把对话整理成电子书。支持 Windows 和 Android。">
+  <title>MNJS 模拟角色 · AI 角色对话、小说创作与像素小镇</title>
+  <meta name="description" content="在 MNJS 创建 AI 角色，写出多种故事结局，或邀请角色住进溪木镇，一起探索主线、经营农场、相约玩游戏。支持 Windows 和 Android。">
   <link rel="icon" href="assets/mnjs-icon.svg">
-  <link rel="stylesheet" href="style.css?v=9">
-  <script defer src="page.js?v=7"></script>
+  <link rel="stylesheet" href="style.css?v=11">
+  <script defer src="page.js?v=11"></script>
 </head>
 <body id="top">
 <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -22,7 +22,7 @@
   <div class="wrap bar">
     <a class="brand" href="#top"><img src="assets/mnjs-icon.svg" alt="" width="36" height="36">MNJS <span>模拟角色</span></a>
     <nav id="links" aria-label="主导航">
-      <a href="#demo">实机截图</a><a href="#whats-new">版本更新</a><a href="#highlights">功能亮点</a><a href="#preview">视频演示</a><a href="#faq">常见问题</a>
+      <a href="#demo">实机截图</a><a href="#highlights">功能亮点</a><a href="#preview">视频演示</a><a href="#faq">常见问题</a>
     </nav>
     <div class="actions">
       <a class="icon" href="https://github.com/Queer-l/MNJS--AI-character-card" aria-label="GitHub 项目" title="GitHub 项目">
@@ -37,46 +37,22 @@
 <main>
   <section class="hero">
     <div class="wrap">
-      <a class="version" href="#download"><i></i>v0.5.2 <span></span> 文风 Skill、输入指令与体验优化 <svg><use href="#arrow"/></svg></a>
       <h1>与角色对话，<em>写下你的故事<svg viewBox="0 0 380 19" preserveAspectRatio="none" aria-hidden="true"><path d="M4 15Q153 -4 374 11Q199 5 65 18" fill="currentColor" stroke-width="3"/></svg></em></h1>
-      <p>创建 AI 角色，探索剧情分支，把每一次对话珍藏成一本书。</p>
+      <p>从一句对话写出不同结局，或和喜欢的角色一起搬到溪木镇。</p>
       <div class="ctas">
         <a class="primary" href="#download"><svg><use href="#down"/></svg>免费下载</a>
         <a class="secondary" href="#preview"><svg><use href="#play"/></svg>观看演示</a>
       </div>
       <div id="demo">
         <div class="screens" role="group" aria-label="桌面版实机截图">
-          <button aria-pressed="true" data-shot="cards">角色卡</button>
-          <button aria-pressed="false" data-shot="plaza">应用广场</button>
-          <button aria-pressed="false" data-shot="studio">绘图工作台</button>
+          <button aria-pressed="true" data-shot="cards" data-caption="角色卡 · 明日方舟与鸣潮角色示例，角色需自行导入" data-alt="角色卡 · 明日方舟与鸣潮角色示例 · Windows 暖纸浅色主题实机截图">角色卡</button>
+          <button aria-pressed="false" data-shot="plaza" data-caption="应用广场 · 创作、阅读与游戏">应用广场</button>
+          <button aria-pressed="false" data-shot="studio" data-caption="绘图工作台 · 角色立绘示例">绘图工作台</button>
+          <button aria-pressed="false" data-shot="town" data-caption="大世界 · 溪木镇演示存档" data-alt="溪木镇喷泉广场，居民用对话气泡相约去书屋玩游戏">大世界</button>
         </div>
-        <button class="screen" aria-label="放大当前截图"><img id="shot" src="assets/cards.png?v=4" width="1250" height="890" alt="角色卡 · Windows 暖纸浅色主题实机截图"></button>
-        <p class="caption">Windows 版实机截图 · 暖纸浅色主题 · 点击图片放大</p>
+        <button class="screen" aria-label="放大当前截图"><img id="shot" src="assets/cards.png?v=7" width="1250" height="890" alt="角色卡 · 明日方舟与鸣潮角色示例 · Windows 暖纸浅色主题实机截图" fetchpriority="high"></button>
+        <p class="caption" aria-live="polite">角色卡 · 明日方舟与鸣潮角色示例，角色需自行导入 · Windows 实机截图 · 点击放大</p>
         <dialog aria-label="实机截图大图"><button aria-label="关闭大图">×</button><img alt=""></dialog>
-      </div>
-    </div>
-  </section>
-  <section class="block" id="whats-new">
-    <div class="wrap">
-      <small>版本更新</small>
-      <h2>v0.5.2 新内容</h2>
-      <div class="updates">
-        <article class="update-card">
-          <h3>文风 Skill 系统</h3>
-          <p>内置言情、科幻、写实、恐怖、悬疑、古风 6 套文风 Skill，可新建、编辑、按对话单独切换，也支持导入外部 SKILL.md、TXT 或 JSON 文件。Skill 列表支持一键收起，旧版通用提示词会自动迁移为一套 Skill。</p>
-        </article>
-        <article class="update-card">
-          <h3>输入框指令按钮 <code>{}</code></h3>
-          <p>输入框左侧新增指令按钮，点击后向上展开选择框，一键在光标处插入「推进事件：」「新增人物与设定：」「地点转移：」「时间变化：」等指令前缀，由你补充细节后再发送。</p>
-        </article>
-        <article class="update-card">
-          <h3>1M 上下文智能压缩</h3>
-          <p>上下文接近窗口 70% 时后台自动整理长期、短期、场景与人物关系记忆，前台对话不中断；静态提示词优先排列，尽量保持历史前缀稳定以提升缓存命中率。</p>
-        </article>
-        <article class="update-card">
-          <h3>言情文风调整为普通向</h3>
-          <p>内置「言情文风」改为围绕情感升温、暧昧试探与人物成长展开的普通言情小说文风，亲密氛围含蓄留白。已有工作区会自动更新为新版正文，不影响你手动编辑过的 Skill。</p>
-        </article>
       </div>
     </div>
   </section>
@@ -89,33 +65,35 @@
         <button aria-pressed="false">AI 绘图</button>
         <button aria-pressed="false">自接 API</button>
         <button aria-pressed="false">插件平台</button>
+        <button aria-pressed="false">大世界</button>
       </div>
       <button class="poster-arrow" aria-label="下一张海报"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
     </div>
     <div class="poster-stage">
-      <button data-position="current"><img loading="lazy" draggable="false" src="assets/poster-chat.png" alt="角色对话：导入角色卡，从任意消息分出新对话，保留原剧情。"></button>
-      <button data-position="next"><img loading="lazy" draggable="false" src="assets/poster-art.png" alt="AI 绘图：长按消息生成剧情插画，在绘图工作台用参考图绘制立绘。"></button>
-      <button data-position="hidden"><img loading="lazy" draggable="false" src="assets/poster-api.png" alt="模型配置：填写服务地址、模型名称和 API Key，测试连接并启用。"></button>
-      <button data-position="prev"><img loading="lazy" draggable="false" src="assets/poster-plugins.png" alt="应用广场：体验预装插件，也可以在插件管理中导入第三方插件。"></button>
+      <button data-position="current"><img loading="lazy" draggable="false" src="assets/poster-chat.png?v=053" alt="角色对话 · 从任意消息分出新对话，保留原剧情"></button>
+      <button data-position="next"><img loading="lazy" draggable="false" src="assets/poster-art.png?v=053" alt="AI 绘图 · 生成剧情插画，或在绘图工作台绘制立绘"></button>
+      <button data-position="hidden"><img loading="lazy" draggable="false" src="assets/poster-api.png?v=053" alt="模型配置 · 连接自选的模型服务"></button>
+      <button data-position="hidden"><img loading="lazy" draggable="false" src="assets/poster-plugins.png?v=053" alt="应用广场 · 体验预装插件或导入第三方插件"></button>
+      <button data-position="prev"><img loading="lazy" draggable="false" src="assets/poster-town.png?v=053" alt="大世界 · 邀请角色入住溪木镇，体验居民日常、主线任务和小屋游戏"></button>
     </div>
-    <div class="poster-hint"><span aria-live="polite" aria-atomic="true">1 / 4</span>左右滑动切换 · 点击海报放大</div>
+    <div class="poster-hint"><span aria-live="polite" aria-atomic="true">1 / 5</span>左右滑动切换 · 点击海报放大</div>
   </section>
 
   <section id="preview" class="block tint">
-    <small>视频演示</small><h2>50 秒上手 MNJS</h2>
-    <p class="note">从林汐的角色卡开始，和 AI 一起写《最后一题》。片中对话为模拟回复，插画为演示素材。</p>
+    <small>视频演示</small><h2>和林汐一起写《最后一题》</h2>
+    <p class="note">从角色对话到剧情插画，再把作品收进书架。片中对话为模拟回复，插画为演示素材。</p>
     <video controls playsinline preload="metadata" poster="assets/MNJS-tour.png" src="assets/MNJS-tour.mp4?v=2" aria-label="和 AI 角色一起写故事：角色对话与插画、书架与画廊、自选 API 和插件广场"></video>
   </section>
   <section id="download" class="block wrap">
-    <small>MNJS · v0.5.2</small><h2>选择你的设备</h2>
+    <small>MNJS · v0.5.3</small><h2>选择你的设备</h2>
     <div class="downloads">
-      <a href="https://github.com/Queer-l/MNJS--AI-character-card/releases/download/v0.5.2/MNJS-windows-x64.zip">
+      <a href="https://github.com/Queer-l/MNJS--AI-character-card/releases/download/v0.5.3/MNJS-windows-x64.zip">
         <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M2 4.7 10 3.5v8H2zm9.2-1.4L22 1.7v9.8H11.2zM2 12.7h8v7.9l-8-1.2zm9.2 0H22v9.7l-10.8-1.6z"/></svg>
-        <span>Windows x64<small>ZIP · 133.5 MB</small></span><svg><use href="#down"/></svg>
+        <span>Windows x64<small>ZIP · 解压即用</small></span><svg><use href="#down"/></svg>
       </a>
-      <a href="https://github.com/Queer-l/MNJS--AI-character-card/releases/download/v0.5.2/MNJS-android.apk">
+      <a href="https://github.com/Queer-l/MNJS--AI-character-card/releases/download/v0.5.3/MNJS-android.apk">
         <svg viewBox="0 0 24 24"><path d="m6 4 2 3m10-3-2 3"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M1 18a11 11 0 0 1 22 0ZM7 13a1 1 0 1 0 2 0 1 1 0 0 0-2 0m8 0a1 1 0 1 0 2 0 1 1 0 0 0-2 0"/></svg>
-        <span>Android 12+<small>APK · 3.3 MB</small></span><svg><use href="#down"/></svg>
+        <span>Android 12+<small>APK · 适用于安卓手机</small></span><svg><use href="#down"/></svg>
       </a>
     </div>
     <a class="primary github-release" href="https://github.com/Queer-l/MNJS--AI-character-card/releases/latest">
@@ -123,15 +101,16 @@
       前往 GitHub 发布页
       <svg aria-hidden="true"><use href="#arrow"/></svg>
     </a>
-    <div class="more"><a href="https://github.com/Queer-l/MNJS--AI-character-card/releases/download/v0.5.2/SHA256SUMS.txt">校验文件</a> · <a href="https://github.com/Queer-l/MNJS--AI-character-card/releases">历史版本 ↗</a> · <a href="https://github.com/Queer-l/MNJS--AI-character-card/blob/main/LICENSE">非商用许可证 ↗</a></div>
+    <div class="more"><a href="https://github.com/Queer-l/MNJS--AI-character-card/releases/download/v0.5.3/SHA256SUMS.txt">校验文件</a> · <a href="https://github.com/Queer-l/MNJS--AI-character-card/releases">历史版本 ↗</a> · <a href="https://github.com/Queer-l/MNJS--AI-character-card/blob/main/LICENSE">非商用许可证 ↗</a></div>
   </section>
   <section id="faq" class="block wrap">
     <h2>常见问题</h2>
+    <details open><summary>大世界可以离线玩吗？怎么开启 AI 主线？</summary><p>进入大世界后默认使用「离线生活」，可以探索地图、钓鱼、种田、发布委托和玩小屋游戏。要开启主线，先让至少一位居民入住，在「世界 → 模型与消耗」选择可用模型和「自主规划与交谈」，填写「主线剧情引导」并保存。每期至少 10 个任务，满足条件就能继续。剧情每 7 个游戏日自动更新，和居民共用本世界的请求额度。手动更新成功后会保留完成记录，替换未完成任务，重新计算七天周期。</p></details>
     <details><summary>下载后怎么安装？</summary><p>Windows 请完整解压 ZIP，打开 MNJS 文件夹后运行 MNJS.exe。安卓请在 Android 12 或以上系统安装 APK，并保持系统 WebView 为较新版本。</p></details>
     <details><summary>使用 AI 功能需要付费吗？</summary><p>应用可免费下载。AI 对话和绘图需要自行配置模型服务，费用由服务商决定。进入「设置 → 模型配置」，填写接口地址、模型名称和 API Key，测试连接后启用。</p></details>
     <details><summary>可以把 MNJS 用于商业项目吗？</summary><p>MNJS 采用 <a href="https://polyformproject.org/licenses/noncommercial/1.0.0">PolyForm Noncommercial 1.0.0 ↗</a>，允许非商业使用、修改和分享。用于商业产品或收费服务前，请先取得单独授权。角色卡、素材和第三方依赖按各自的授权条款使用。</p></details>
     <details><summary>第一次打开，为什么没有角色？</summary><p>安装包不附带角色卡。前往「应用广场」创建角色，或从 <a href="https://github.com/Queer-l/MNJS--AI-character-card/tree/main/cards/characters">角色卡目录 ↗</a> 下载 PNG 原文件再导入。截图会丢失角色设定。</p></details>
-    <details><summary>什么是文风 Skill？怎么导入自己的文风？</summary><p>系统提示词以 Skill 形式管理。打开「设置 → 外观与通用 → 系统提示词 Skill」即可在「言情文风」「科幻文风」「写实文风」「恐怖文风」「悬疑文风」「古风文风」之间切换，或点击「导入 Skill」选择本地 SKILL.md、TXT、JSON 文件；也可以新建和编辑自己的文风。</p></details>
+    <details><summary>可以改变角色回复的文风吗？</summary><p>在「设置 → 外观与通用 → 系统提示词 Skill」选择内置文风，或导入自己的 SKILL.md、TXT、JSON 文件。也可以在对话工具栏的「＋ → 提示词 Skill」为当前故事单独选择。</p></details>
     <details><summary>我的对话和作品保存在哪里？</summary><p>角色卡、对话、书架和画廊保存在本机。使用在线模型时，相关对话内容、提示词或参考图会发送给你配置的服务商。更换设备前请先导出备份。</p></details>
   </section>
 </main>
