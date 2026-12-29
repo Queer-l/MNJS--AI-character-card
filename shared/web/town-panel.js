@@ -1,7 +1,7 @@
 window.createTownPanel = function (context) {
   'use strict';
   const {root,life,art,data,call,escape:esc,flash,go,on,resetInput,redraw}=context;
-  const dlg=root.querySelector('.town-desk'), map=window.townMap;
+  const dlg=root.querySelector('.town-desk:not(.town-bulletin,.town-dining)'), map=window.townMap;
   const {world:w,members}=life;
   const get=s=>dlg.querySelector(s);
   const modes={local:'离线生活',manual:'仅玩家交谈时请求',auto:'自主规划与交谈'};
@@ -18,7 +18,7 @@ window.createTownPanel = function (context) {
   const need=r=>r.socialNeed>=80?'很想找人聊聊':r.socialNeed>=55?'想找个伴':r.socialNeed>=30?'随缘交谈':'享受独处';
   const badge=a=>life.atTable(a.id)?(a.walker.walking?'前往游戏小屋':'等待开局'):
     life.jobFor(a.id)?(life.jobFor(a.id).kind==='plant'?'种植委托中':'钓鱼委托中'):
-    a.pending?'正在思考':a.walker.walking?'移动中':a.speech?.solo?'自言自语':a.speech?'交谈中':'休息中';
+    a.pending?'正在思考':a.r.inside?'在'+esc(a.r.inside):a.outing?esc(a.outing.label):a.walker.walking?'移动中':a.speech?.solo?'自言自语':a.speech?'交谈中':'休息中';
   function feelings(r) {
     return `<div class="town-feelings">
       <div><b>心情 · ${mood(r)}</b><span>${r.mood}</span><progress aria-label="心情" value="${r.mood}" max="100"></progress></div>
@@ -27,7 +27,8 @@ window.createTownPanel = function (context) {
   }
   function feed(list) {
     return list.map(e=>{
-      const who=e.kind==='mutter'?esc(e.speaker)+' · 自言自语':e.speaker?esc(e.speaker)+' → '+esc(life.name(e.to)):'';
+      const who=e.kind==='group'?esc(e.speaker)+' · '+esc(e.place)+'围聊':
+        e.kind==='mutter'?esc(e.speaker)+' · 自言自语':e.speaker?esc(e.speaker)+' → '+esc(life.name(e.to)):'';
       return `<article><small>${time(e.at)} ${who}</small><div>${esc(e.line)}</div></article>`;
     }).join('')||'<p>暂时没有记录。</p>';
   }
@@ -92,13 +93,32 @@ window.createTownPanel = function (context) {
       <input type="search" placeholder="搜索角色卡" aria-label="搜索角色卡">
       <div class="town-list">${choices}</div><footer>${btn('import','导入新卡')}<button class="gold" type="submit" disabled>邀请入住</button></footer></form>`;
   }
+  function graph(center=life.hero) {
+    const all=[life.hero,...members.values()];
+    const link=a=>center.r?.bonds.find(b=>b.id===a.id)||a.r?.bonds.find(b=>b.id===center.id);
+    const nodes=all.filter(a=>a!==center).sort((a,b)=>Math.abs(link(b)?.score||0)-Math.abs(link(a)?.score||0)).slice(0,8);
+    const points=nodes.map((a,i)=>{
+      const angle=2*Math.PI*i/nodes.length-Math.PI/2;
+      const b=link(a),color=b?.conflict?'#ff9678':b?.score>=15?'#ffda83':b?'#93ddbc':'#729386';
+      return {a,x:50+38*Math.cos(angle),y:50+38*Math.sin(angle),b,color};
+    });
+    const node=(a,x,y,color)=>`<button data-do="graph" data-id="${esc(a.id)}" style="left:${x}%;top:${y}%;border-color:${color}">${esc(a.role.name)}</button>`;
+    return `<div class="town-line">${btn('people','居民列表')}<b>关系图谱</b></div>
+      <p>点击名字切换视角 · 每次显示最多八人</p>
+      <select aria-label="关系图谱中心" data-center>${options(all.map(a=>[a.id,a.role.name]),center.id)}</select>
+      <div class="town-graph"><svg viewBox="0 0 100 100" aria-hidden="true">${points.map(({x,y,b,color})=>
+        `<path d="M50 50L${x} ${y}" stroke="${color}" stroke-width=".65" ${b?'':'stroke-dasharray="1 2"'}/>`).join('')}</svg>
+        ${node(center,50,50,'#fff4ca')}${points.map(({a,x,y,color})=>node(a,x,y,color)).join('')}</div>
+      ${points.map(({a,b,color})=>`<div class="town-row"><span style="color:${color}">◆ ${esc(a.role.name)}</span>${b?label(b)+' · '+b.score:'尚未结识'}${a.r?btn('detail','资料',a.id):''}</div>`).join('')}`;
+  }
+  on(dlg,'change',e=>{if(e.target.matches('[data-center]')) show('graph',life.actor(e.target.value));});
   function people() {
     if(!members.size) return '<p>还没有居民。邀请你喜欢的角色一起生活吧。</p>'+btn('invite','＋ 邀请角色','','gold');
-    return '<p>点击居民交谈或查看记忆。距离较远时可自动走到对方身边。</p>'+
+    return btn('graph','关系图谱')+'<p>点击居民交谈或查看记忆。距离较远时可自动走到对方身边。</p>'+
       [...members.values()].map(a=>`<div class="town-row">${avatar(a.role)}
         <span><b>${esc(a.role.name)}</b><small>${badge(a)} · 相距 ${Math.ceil(life.distance(a))} 格 · ${esc(a.r.home)}</small>
           <small class="town-spirits">${mood(a.r)} · ${need(a.r)}</small></span>
-        ${btn('detail','资料',a.id)}${btn('meet',life.distance(a)>6?'前往':'交谈',a.id,'gold')}</div>`).join('');
+        ${btn('detail','资料',a.id)}${btn('meet',life.distance(a)>6||!life.together(a)?'前往':'交谈',a.id,'gold')}</div>`).join('');
   }
   function plotFields(plot) {
     const styles=['治愈日常','慢热恋爱','轻松喜剧','悬疑推理','奇幻冒险'];
@@ -145,13 +165,14 @@ window.createTownPanel = function (context) {
       <div class="town-columns"><label>世界名称<input name="name" maxlength="32" value="${esc(x.name)}" required></label>
       <label>玩家人设<select name="personaId">${options(personas,x.personaId)}</select></label></div>
       <div class="town-columns">
-        <label>天气<select name="climate">${options(['自动','晴','小雨','薄雾'].map(v=>[v,v]),x.climate)}</select></label>
+        <label>天气<select name="climate">${options(map.climates.map(v=>[v,v]),x.climate)}</select></label>
         ${creating?'<label>初始时间<input type="time" name="start" required value="08:00"></label>':''}
       </div>
+      <small>自动天气每 6 个游戏小时更新。选「小雨」或「大雨」可让这个世界一直下雨。</small>
       <label>世界背景<textarea name="background" maxlength="4000" rows="3" placeholder="小镇的历史、风俗、最近发生的大事…">${esc(x.background)}</textarea></label>
       <label>世界规则<textarea name="rules" maxlength="2000" rows="2" placeholder="居民共同遵守的规则…">${esc(x.rules)}</textarea></label>
       <label>世界书 · 每行一条，按附近地点和对话匹配<textarea name="lore" rows="2" maxlength="8000" placeholder="喷泉广场，喷泉：每周日这里都有花市。">${esc(x.lore)}</textarea></label>
-      <small>各世界独立记忆。居民可以与玩家发展恋爱关系。居民之间可以结伴、争执与和好，不能成为恋人。</small>
+      <small>各世界独立记忆。居民只会向你主动赠礼、提出拜访或约会，也只会与你发展恋爱关系。居民之间仍可结伴、组局、争执与和好。</small>
       <h3>公共动态</h3>
       <small>居民共享小镇近况、农场、商店与委托进度。可在「见闻 → 公共动态」查看共享内容。</small>
       <label class="town-share-assets"><input type="checkbox" name="shareAssets" ${x.shareAssets?'checked':''}>向本世界所有居民公开玩家金币和背包明细</label>
@@ -228,15 +249,21 @@ window.createTownPanel = function (context) {
     </section>`;
   }
   function detail(a) {
+    const g=life.routine.goal(a.r),progress=life.routine.progress(a.r);
+    const bag=data.townShop.items.filter(i=>a.r.bag[i.id]).map(i=>i.name+' × '+a.r.bag[i.id]).join('、');
     const relations=a.r.bonds.map(b=>`<li>${esc(life.name(b.id))} · ${label(b)} · 好感 ${b.score}</li>`).join('');
     const next=life.atTable(a.id)?'在'+w.gathering.place+'等你入座':a.r.plan.map(s=>({
       move:'前往'+s.place,game:'在'+s.place+'组局',talk:'交谈',invite:'邀请同行',argue:'争执',
       reconcile:'和好',rest:'休息',accept:'同行',decline:'婉拒'
     }[s.action])).join(' → ')||'按日程自由活动';
     return `<div class="town-row">${avatar(a.role)}<span><b>${esc(a.role.name)}</b><small>${badge(a)} · ${esc(a.r.home)}</small></span>
-      ${btn('meet',life.distance(a)>6?'前往':'交谈',a.id,'gold')}</div>
+      ${btn('meet',life.distance(a)>6||!life.together(a)?'前往':'交谈',a.id,'gold')}</div>
       ${a.error?'<p class="town-warning">'+esc(a.error)+'</p>':''}
       ${feelings(a.r)}
+      <section class="town-living"><strong>${g.name} · 本周 ${g.job} ${Math.min(3,progress)} / 3</strong>
+        <progress value="${Math.min(3,progress)}" max="3"></progress>
+        <small>早晨去${g.place}${g.job}，午间选购礼物，空闲时参加活动，夜里回家。</small>
+        <p>钱包 · ${a.r.coins} 金币</p>随身物品 · ${bag||'暂无'}</section>
       <label>住所<select data-home>${options(places.slice(1,9),a.r.home)}</select></label>
       ${w.plot&&w.mode==='auto'?'':'<h3>下一步</h3><p>'+esc(next)+'</p>'}
       <h3>人际关系</h3><ul>${relations||'<li>尚未结识其他人</li>'}</ul>
@@ -245,15 +272,16 @@ window.createTownPanel = function (context) {
       <footer>${btn('remove','移出本世界',a.id,'warn')}</footer>`;
   }
   function show(next,a) {
+    if(w.room&&next!=='detail') context.exitRoom();
     resetInput();selected=a;
     const content=next==='invite'?invite():next==='people'?people():next==='tasks'?taskPage():
-      next==='detail'?detail(a):next==='log'?newsTabs(false)+'<div class="town-feed">'+feed(w.events.slice().reverse())+'</div>':
+      next==='graph'?graph(a):next==='detail'?detail(a):next==='log'?newsTabs(false)+'<div class="town-feed">'+feed(w.events.slice().reverse())+'</div>':
       next==='remove'?'<p>移出 '+esc(a.role.name)+' 并清除其在此世界的个人记忆？原角色卡将保留。该居民参与的小屋对局也会清除。'+
         (life.jobFor(a.id)?'当前委托会结束，退还未结算天数的工钱和未播种的种子。':'')+'</p>'+btn('confirm-remove','确认移出',a.id,'warn'):
       next==='delete'?'<p>永久删除「'+esc(w.name)+'」的全部进度和居民记忆？</p>'+btn('confirm-delete','确认删除','','warn'):settings(next==='new');
     taskContent=next==='tasks'?content:null;
     dlg.innerHTML=`<header><strong>${esc(w.name)}</strong><small>${modes[w.mode]}</small>${btn('close','×')}</header>
-      <nav>${tabs.map((t,i)=>btn(t,names[i],'',t===next||t==='people'&&['chat','detail'].includes(next)?'active':'')).join('')}</nav>
+      <nav>${tabs.map((t,i)=>btn(t,names[i],'',t===next||t==='people'&&['chat','detail','graph'].includes(next)?'active':'')).join('')}</nav>
       <div class="town-body">${content}</div><div class="town-warning" role="alert"></div>`;
     if(get('.town-plot')) plotState(get('form'));
     if(!dlg.open) dlg.showModal();
@@ -270,8 +298,8 @@ window.createTownPanel = function (context) {
     if(life.jobFor(a.id)){flash(a.role.name+' 正在执行委托，完成后可以交谈。');return;}
     if(w.paused){error(new Error('请先继续游戏'));return;}
     life.cancelTrack();
-    if(life.distance(a)>6) {
-      close();life.approach(a);approach=a;
+    if(life.distance(a)>6||!life.together(a)) {
+      close();context.exitRoom();life.approach(a);approach=a;
       flash('正在前往 '+a.role.name);
     } else {
       if(dlg.open) dlg.close();
@@ -301,6 +329,7 @@ window.createTownPanel = function (context) {
     const key=b.dataset.do, a=members.get(b.dataset.id);
     try {
       if(key==='close') return close();
+      if(key==='graph') return show('graph',life.actor(b.dataset.id));
       if(key==='refresh-plot') {
         dlg.lastElementChild.textContent='';
         await life.refreshPlot();
@@ -385,7 +414,7 @@ window.createTownPanel = function (context) {
     }
     if(approach&&!life.hero.walker.walking){
       const a=approach;approach=null;
-      if(!dlg.open&&!story.open&&members.has(a.id)&&!life.atTable(a.id)&&life.distance(a)<=6) story.start(a);
+      if(!dlg.open&&!story.open&&members.has(a.id)&&life.together(a)&&!life.atTable(a.id)&&life.distance(a)<=6) story.start(a);
     }
     if(version!==life.version) {
       version=life.version;story.update();redraw();

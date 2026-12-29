@@ -18,10 +18,43 @@ const fontFamilies = ['default', 'sans', 'serif', 'mono'];
 const readerThemes = ['dark', 'sepia', 'paper'];
 const readerFonts = ['sans', 'serif'];
 const appThemes = ['emerald', 'midnight', 'paper'];
+const builtinCss = [
+  { id:'builtin-tide', name:'深海微光', css:`.assistant { background: linear-gradient(125deg, #182c42, #26465d); color: #e5f6ff; border: 1px solid #577596; border-radius: 4px 18px 18px 18px; }
+.user { background: #413652; color: #fff2fa; border: 1px solid #80668d; border-radius: 18px 4px 18px 18px; }
+.semantic-speech { color: #ffdc97; }
+.semantic-action { color: #95d8da; }` },
+  { id:'builtin-letter', name:'暖纸信笺', css:`.message-content { font-family: serif; line-height: 1.85; padding: 12px 18px; border-radius: 5px; }
+.assistant { background: #fff6df; color: #493829; border: 1px solid #d9ba87; }
+.user { background: #f2dfce; color: #512e29; border: 1px solid #c99f88; }
+.semantic-speech { color: #9a4727; }
+.semantic-action { color: #48614b; }
+.semantic-thought { color: #725376; }` },
+  { id:'builtin-moss', name:'雨后青苔', css:`.assistant { background: #173530; color: #d6f8e7; border: 1px solid #406b60; border-left: 4px solid #88d9b4; }
+.user { background: #334533; color: #edffce; border: 1px solid #66835b; }
+.semantic-speech { color: #bbf3cc; }
+.semantic-action { color: #98cbc1; }` }
+].map(item=>({...item,builtin:true}));
+
+// 内置样式由应用提供，备份中只保存自定义样式和当前选择。
+function readCssPresets(items) {
+  const presets = new Map();
+  for (const p of Array.isArray(items) ? items : []) {
+    if (typeof p?.id !== 'string' || !/^[\w-]{1,80}$/.test(p.id) || p.id.startsWith('builtin-')) continue;
+    const name = typeof p.name === 'string' && p.name.trim();
+    const css = typeof p.css === 'string' && p.css.trim();
+    if (name && name.length <= 40 && css && css.length <= 8000) presets.set(p.id,{id:p.id,name,css});
+  }
+  return [...presets.values()];
+}
+const cssChoices = general => [...builtinCss, ...general.cssPresets];
+function normalizeCss(general) {
+  general.cssPresets = readCssPresets(general.cssPresets);
+  if (!cssChoices(general).some(p=>p.id===general.activeCssId)) general.activeCssId = '';
+}
 const defaultReader = { fontSize: 16, lineHeight: 1.85, theme: 'dark', font: 'sans' };
 const defaultGeneral = {
   prompt: '', minReply: null, maxReply: null, assistantBubble: 'classic', userBubble: 'classic',
-  fontSize: 'default', fontFamily: 'default', appTheme: 'emerald',
+  fontSize: 'default', fontFamily: 'default', appTheme: 'emerald', semanticRendering: true,
   recentRounds: 4, contextWindow: 1000000, autoCompact: true, historyChars: null, temperature: null, topP: null, maxTokens: null,
   ttsMode: 'system', ttsUrl: '', ttsModel: 'tts-1', ttsVoice: 'alloy', ttsSecret: '',
   reader: defaultReader,
@@ -281,8 +314,19 @@ export function readChatOptions(input = {}) {
   return options;
 }
 
+// 以启用或修改频次时的轮数为起点，保存其他对话选项不重置进度。
+export function readStoryBackground(session, input) {
+  if (!input) return null;
+  const every = intInRange(input.every, '剧情背景间隔', 1, 999, false);
+  const { profileId } = input;
+  if (typeof profileId !== 'string' || !profileId) throw new Error('请选择绘图模型');
+  const previous = session.storyBackground;
+  if (previous?.profileId === profileId && previous.every === every) return previous;
+  return { profileId, every, from: Math.floor(session.messages.length / 2) };
+}
+
 // 旧会话没有 profileId。显式 null 表示跟随全局，重启或恢复备份时不能重新绑定。
-function normalizeProfiles({ profiles, roles, sessions }) {
+function normalizeProfiles({ profiles, roles, sessions, artProfiles }) {
   // 旧版把回复格式存进模型配置。现在由各业务入口选择，保留其余配置和历史统计。
   for (const profile of profiles) {
     if (profile.chatOptions) delete profile.chatOptions.replyFormat;
@@ -290,14 +334,22 @@ function normalizeProfiles({ profiles, roles, sessions }) {
   const valid = new Set(profiles.map(profile => profile.id));
   const legacy = new Map();
   for (const role of roles) {
+    if (role.chatTheme) role.chatTheme = readChatTheme(role.chatTheme);
     if (valid.has(role.profileId)) legacy.set(role.id, role.profileId);
     else delete role.profileId;
   }
   for (const session of sessions) {
     if (session.chatOptions) session.chatOptions = readChatOptions(session.chatOptions);
+    const bg = session.storyBackground;
+    // 备份不含绘图配置，不能把剧情自动发往另一台设备的默认服务。
+    if (bg && (!artProfiles.some(p => p.id === bg.profileId) || !Number.isInteger(bg.every) ||
+        bg.every < 1 || bg.every > 999 || !Number.isInteger(bg.from) || bg.from < 0)) delete session.storyBackground;
     const id = Object.hasOwn(session, 'profileId') ? session.profileId : legacy.get(session.character?.id);
     session.profileId = valid.has(id) ? id : null;
-    if (session.character) delete session.character.profileId;
+    if (session.character) {
+      delete session.character.profileId;
+      if (session.character.chatTheme) session.character.chatTheme = readChatTheme(session.character.chatTheme);
+    }
   }
 }
 
@@ -337,6 +389,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     if (data.general.historyChars === 32000) data.general.historyChars = null;
   }
   delete data.general.summaryRounds;
+  normalizeCss(data.general);
   normalizePrompts(data.general, data.sessions);
   ensureBuiltinGuide(data.books);
 
@@ -424,7 +477,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     return {
       ...workspace,
       artProfiles: data.artProfiles.map(({ secret, ...profile }) => profile),
-      general: { ...generalPublic, hasTtsKey: Boolean(ttsSecret) },
+      general: { ...generalPublic, cssPresets:cssChoices(data.general), hasTtsKey: Boolean(ttsSecret) },
       books: data.books.map(({ chapters, ...book }) => ({ ...book, chapterCount: chapters.length })),
       profiles: data.profiles.filter(supportedProfile).map(({ secret, ...profile }) => ({ ...profile, hasApiKey: Boolean(secret) }))
     };
@@ -527,12 +580,12 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     // 内置 Skill 始终保留在最前；用户对内置 Skill 的正文修改按编号恢复。
     const savedBuiltins = new Map(existingList.filter(item => item && isBuiltinSkillId(item.id)).map(item => [item.id, item]));
     let defaultSkill;
-    const retiredTexts = new Set();
+    const retiredTexts = new Map();
     for (const skill of BUILTIN_SKILLS) {
       const saved = savedBuiltins.get(skill.id);
       // 内置 Skill 的 SKILL.md 更新后提升版本号，旧正文自动换成新版；同版本保留用户编辑。
       const keepSaved = saved?.builtinVersion === skill.version && saved?.text;
-      if (!keepSaved && saved?.text) retiredTexts.add(saved.text);
+      if (!keepSaved && saved?.text) retiredTexts.set(saved.text, skill.text);
       const text = keepSaved ? field(saved.text, '系统 Skill', 24000) : skill.text;
       const builtin = {
         id: skill.id,
@@ -561,7 +614,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       texts.set(text, id);
     }
     general.prompt = field(general.prompt ?? '', '通用提示词', 24000, false);
-    if (retiredTexts.has(general.prompt)) general.prompt = defaultSkill.text;
+    if (retiredTexts.has(general.prompt)) general.prompt = retiredTexts.get(general.prompt);
     if (!general.defaultSkillInitialized) {
       if (!general.prompt) general.prompt = defaultSkill.text;
       general.defaultSkillInitialized = true;
@@ -670,12 +723,14 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     const settings = {
       prompt: input.prompt ?? data.general.prompt,
       promptPresets: data.general.promptPresets,
+      cssPresets: data.general.cssPresets, activeCssId: data.general.activeCssId,
       defaultSkillInitialized: true,
       minReply: replyLimit(input.minReply, '最小回复字数'),
       maxReply: replyLimit(input.maxReply, '最大回复字数'),
       replyLimitMode: (input.replyLimitMode ?? data.general.replyLimitMode) === 'soft' ? 'soft' : 'strict',
       assistantBubble: input.assistantBubble ?? data.general.assistantBubble,
       userBubble: input.userBubble ?? data.general.userBubble,
+      semanticRendering: input.semanticRendering !== false && input.semanticRendering !== 'false',
       fontSize: input.fontSize ?? data.general.fontSize,
       fontFamily: input.fontFamily ?? data.general.fontFamily,
       appTheme: appThemes.includes(input.appTheme) ? input.appTheme : (data.general.appTheme ?? 'emerald'),
@@ -715,6 +770,35 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   function saveAppTheme(theme) {
     if (!appThemes.includes(theme)) throw new Error('请选择有效的应用主题');
     update(next => { next.general.appTheme = theme; });
+  }
+
+  function saveCssPreset(input) {
+    const name = field(input.name,'样式名称',40);
+    const css = field(input.css,'对话 CSS',8000);
+    const id = input.id || randomUUID();
+    update(({general})=>{
+      const existing = general.cssPresets.find(p=>p.id===id);
+      if (input.id && !existing) throw new Error('请选择可编辑的自定义样式');
+      if (cssChoices(general).some(p=>p.id!==id && p.name===name)) throw new Error('已有同名样式，请换个名称');
+      if (existing) Object.assign(existing,{name,css});
+      else general.cssPresets.push({id,name,css});
+      if (input.activate===true) general.activeCssId=id;
+    });
+    return id;
+  }
+  function activateCssPreset(id) {
+    update(({general})=>{
+      if (id!=='' && !cssChoices(general).some(p=>p.id===id)) throw new Error('样式不存在');
+      general.activeCssId=id;
+    });
+  }
+  function deleteCssPreset(id) {
+    update(({general})=>{
+      const index=general.cssPresets.findIndex(p=>p.id===id);
+      if (index<0) throw new Error('只能删除已保存的自定义样式');
+      general.cssPresets.splice(index,1);
+      if (general.activeCssId===id) general.activeCssId='';
+    });
   }
 
   function saveWelcomeState(input = {}) {
@@ -987,10 +1071,13 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
           ...next.general,
           ...incomingGeneral,
           promptPresets: mergeById(next.general.promptPresets, incomingPrompts),
+          cssPresets: mergeById(next.general.cssPresets, readCssPresets(incomingGeneral.cssPresets)),
+          activeCssId: incomingGeneral.activeCssId ?? (mode==='replace' ? '' : next.general.activeCssId),
           ttsSecret: next.general.ttsSecret,
           reader: { ...defaultReader, ...next.general.reader, ...incomingGeneral.reader }
         };
       }
+      normalizeCss(next.general);
       normalizePrompts(next.general, next.sessions);
     });
   }
@@ -1019,6 +1106,9 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
       ...memorySnapshot(context)
     };
     const branch = structuredClone(session);
+    if (source.storyBackground) {
+      branch.storyBackground = { ...source.storyBackground, from: Math.min(source.storyBackground.from, Math.floor(messages.length / 2)) };
+    }
     change?.(branch);
     update(next => next.sessions.unshift(branch));
     return session.id;
@@ -1059,6 +1149,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
   return {
     snapshot, update, saveDraft, openSession, getProfile, saveProfile, requestProfile, recordProfileUsage, flushUsage,
     saveGeneral, saveAppTheme, saveWelcomeState, saveReaderSettings, requestTtsConfig,
+    saveCssPreset, activateCssPreset, deleteCssPreset,
     artProfile, setArtProfile, getArt: id => data.gallery.find(item => item.id === id),
     getRoulette: () => data.roulette, getWerewolf: () => data.werewolf,
     getTownGame: (worldId,type) => data.townGames?.find(t=>t.worldId===worldId && t.type===type)?.game,
@@ -1089,6 +1180,11 @@ function readChatTheme(input) {
     assistantTextColor: readHexColor(input.assistantTextColor),
     userTextColor: readHexColor(input.userTextColor)
   };
+  const css = typeof input.customCss === 'string' ? input.customCss.trim() : '';
+  if (css && css.length <= 8000) {
+    theme.customCss = css;
+    theme.cssEnabled = input.cssEnabled !== false;
+  }
   return Object.values(theme).some(Boolean) ? theme : null;
 }
 

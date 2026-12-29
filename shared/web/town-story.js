@@ -23,8 +23,10 @@ window.createTownStory = function (context, helpers) {
   const icon=k=>`<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[k]}"/></svg>`;
   const control=(key,title,picture=key)=>`<button type="button" data-story="${key}" aria-label="${title}" title="${title}">${icon(picture)}<span>${title}</span></button>`;
   let actor, lines=[], cursor=-1, mode='talk', sheet='', lastEvent, activeInvite, giving=false;
-  const history=()=>actor.r.history.filter(e=>e.from==='player'||e.to==='player');
+  const history=()=>actor.r.history.filter(e=>e.kind!=='group'&&(e.from==='player'||e.to==='player'));
   const current=()=>lines[cursor];
+  const dialogue=e=>context.data.general?.semanticRendering===false ? esc(e.line)
+    : window.mnjsDialogue.render(e.line,esc,{town:true,infer:e.from!=='player'});
   function start(a) {
     resetInput();life.focus(a);
     actor=a;mode='talk';sheet='';cursor=-1;lastEvent=null;lines=[];activeInvite=null;
@@ -57,6 +59,7 @@ window.createTownStory = function (context, helpers) {
         </form>
       </div>
       <div class="story-side" hidden></div>`;
+    window.mnjsRoleCss.apply(dlg,window.mnjsRoleCss.resolve(a.role.chatTheme,context.data.general),'town');
     const photo=find('.story-portrait'),fallback=find('.story-fallback');
     function usePixel() {
       if(photo) photo.hidden=true;
@@ -94,7 +97,8 @@ window.createTownStory = function (context, helpers) {
     const who=e?.speaker||actor.role.name;
     find('.story-ribbon strong').textContent=who;
     const line=find('.story-line');
-    line.textContent=e?.line||'你和'+actor.role.name+'在'+location()+'相遇了。';
+    if(e?.line) line.innerHTML=dialogue(e);
+    else line.textContent='你和'+actor.role.name+'在'+location()+'相遇了。';
     line.scrollTop=0;
     const pages=find('.story-pages');
     pages.hidden=lines.length<2;
@@ -125,12 +129,13 @@ window.createTownStory = function (context, helpers) {
       reply.innerHTML=`<button class="story-primary" data-story="depart">出发去${esc(last.place)} ${icon('next')}</button>`;
     }else reply.replaceChildren();
     for(const b of dlg.querySelectorAll('.story-compose button[type=submit], [data-story=invite], [data-story=gift], .story-invite button[type=submit]')) b.disabled=!!actor.pending;
+    if(world.room) find('[data-story=invite]').disabled=true;
     if(sheet==='book') renderHistory();
   }
   function renderHistory() {
     const list=find('.story-past');
     list.innerHTML=lines.map((e,i)=>`<button type="button" data-index="${i}" class="${e.from==='player'?'mine':''}">
-      <b>${esc(e.speaker)}</b><small>${time(e.at)}</small><span>${esc(e.line)}</span></button>`).join('')||'<p>还没有对话记录。</p>';
+      <b>${esc(e.speaker)}</b><small>${time(e.at)}</small><span>${dialogue(e)}</span></button>`).join('')||'<p>还没有对话记录。</p>';
     list.scrollTop=list.scrollHeight;
   }
   // 邀约缩略图取自小镇的实际地形和建筑，地图重绘时无需另存图片。

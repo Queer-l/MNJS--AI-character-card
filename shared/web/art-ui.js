@@ -6,6 +6,7 @@ window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, 
   const modes = { studio:'插画模式', pixel:'大世界像素模式' };
   const drafts = { studio:{}, pixel:{} }, previews = {};
   let mode = 'studio', filter = 'all', roleFilter = '', busy = false;
+  let pendingScene = null;
   const artOf = id => state().gallery.find(item => item.id === id);
   const profile = id => state().artProfiles.find(p => p.id === id) ?? state().artProfiles.find(p => p.id === state().activeArtId);
   const roleOf = id => state().roles.find(r => r.id === id);
@@ -125,9 +126,10 @@ window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, 
       if (form.closest('[data-art-studio]') && !Object.hasOwn(form,'refSource') && drafts[mode].source) {
         reference(form,drafts[mode].source).catch(err=>{ if (form.isConnected) report(form,err.message); });
       }
-      form.querySelector('[type="submit"]').disabled = busy || !form.elements.profileId.value;
-      form.querySelector('[data-art="cancel"]').hidden = !busy;
-      form.closest('.art-layout').classList.toggle('drawing', busy);
+      const drawing = busy || !!pendingScene;
+      form.querySelector('[type="submit"]').disabled = drawing || !form.elements.profileId.value;
+      form.querySelector('[data-art="cancel"]').hidden = !drawing;
+      form.closest('.art-layout').classList.toggle('drawing', drawing);
     }
   }
   function studioContents() {
@@ -247,15 +249,30 @@ window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, 
     }
   }
 
+  // 只使用当前分支、当前候选的自动插画。删除作品或切换候选时自然回退。
+  function background(session) {
+    if (!session.storyBackground) return;
+    const links = session.illustrations || [];
+    for (let i = links.length - 1; i >= 0; i--) {
+      const link = links[i], message = session.messages[link.index];
+      if (!message || link.variant !== (message.activeVariant ?? 0)) continue;
+      const item = artOf(link.id);
+      if (item?.autoBackground) return item.image;
+    }
+  }
+
   function illustrations(session, index) {
     if (index === undefined) return '';
     const msg = session.messages[index];
     const reply = msg?.role === 'user' ? session.messages[index + 1] : msg;
     const items = (session.illustrations || []).filter(link => link.index === index && link.variant === (reply?.activeVariant ?? 0))
       .map(link => artOf(link.id)).filter(Boolean);
-    if (!items.length) return '';
+    const pending = pendingScene?.sessionId === session.id && pendingScene.index === index &&
+      pendingScene.variant === (reply?.activeVariant ?? 0);
+    if (!items.length && !pending) return '';
     return `<section class="art-strips">${items.map(item => `<button type="button" data-art="detail" data-key="${esc(item.id)}">
-      <img loading="lazy" alt="查看剧情插画" src="${esc(url(item.image.key))}"></button>`).join('')}</section>`;
+      <img loading="lazy" alt="查看剧情插画" src="${esc(url(item.image.key))}"></button>`).join('')}
+      ${pending ? `<span role="status">剧情背景绘制中… ${btn('cancel','取消绘图')}</span>` : ''}</section>`;
   }
   function gallery() {
     const items = state().gallery.filter(item => (filter === 'all' || (filter === 'favorite' ? item.favorite : item.kind === filter))
@@ -327,8 +344,36 @@ window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, 
     if (!form?.closest('[data-art-studio]')) return;
     drafts[mode] = { ...formData(form), roleText: form.roleText ?? drafts[mode].roleText, source:form.refSource };
   }
+  function displayArt(item, target = item.target) {
+    const data = state();
+    if (item && !artOf(item.id)) data.gallery = [item, ...data.gallery];
+    if (!target) return;
+    const { sessionId, index, variant } = target;
+    const session = data.sessions.find(s => s.id === sessionId);
+    if (!session) return;
+    if (item && !session.illustrations?.some(link => link.id === item.id)) {
+      session.illustrations = [...(session.illustrations || []), { index, variant, id:item.id }];
+    }
+    if (currentPage() !== 'chat' || document.querySelector('#composer')?.dataset.id !== sessionId) return;
+    const article = document.querySelector('#messages [data-anchor="' + index + '"]');
+    if (!article) return;
+    const box = article.parentElement;
+    const mark = window.mnjsReading.locate(box);
+    article.querySelector('.art-strips')?.remove();
+    article.insertAdjacentHTML('beforeend', illustrations(session,index));
+    window.mnjsReading.restore(box,mark);
+  }
+
+  function sceneUpdate({ target, pending, item, error }) {
+    pendingScene = pending ? target : null;
+    syncBusy();
+    displayArt(item, target);
+    if (item && currentPage() === 'gallery') render();
+    if (error) flash('剧情背景未更新：' + error);
+  }
+
   async function generate(form) {
-    if (busy) return;
+    if (busy || pendingScene) return;
     if (form.refPending) throw new Error('参考图读取中，请稍候');
     const context = composer.contains(form) ? composer.context : {kind:form.dataset.kind};
     const params = formData(form);
@@ -339,25 +384,7 @@ window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, 
     try {
       const item = await call('drawImage', { ...params, kind: context.kind, target: context.target,
         reference: form.reference || undefined, roleId: params.roleId ?? context.role?.id });
-      const data = state();
-      if (!artOf(item.id)) data.gallery = [item, ...data.gallery];
-      if (item.target) {
-        const { sessionId, index, variant } = item.target;
-        const session = data.sessions.find(s => s.id === sessionId);
-        if (session && !session.illustrations?.some(link => link.id === item.id)) {
-          session.illustrations = [...(session.illustrations || []), { index, variant, id:item.id }];
-        }
-        if (currentPage() === 'chat' && document.querySelector('#composer')?.dataset.id === sessionId) {
-          const article = document.querySelector('#messages [data-anchor="' + index + '"]');
-          if (article) {
-            const box = article.parentElement;
-            const mark = window.mnjsReading.locate(box);
-            article.querySelector('.art-strips')?.remove();
-            article.insertAdjacentHTML('beforeend', illustrations(session,index));
-            window.mnjsReading.restore(box,mark);
-          }
-        }
-      }
+      displayArt(item);
       if (!context.target && !context.roleForm) previews[context.kind] = item.id;
       if (!form.isConnected && currentPage()==='studio' && mode===context.kind) {
         form=document.querySelector('[data-art-studio] form') || form;
@@ -533,5 +560,5 @@ window.createArtUI = ({ state, currentPage, escape: esc, call, refresh, render, 
     catch (err) { report(root,err.message); }
     finally { button.disabled = false; }
   });
-  return { settings, studio, gallery, story, illustrations, closeTop, syncBusy };
+  return { settings, studio, gallery, story, illustrations, background, sceneUpdate, closeTop, syncBusy };
 };

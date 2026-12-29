@@ -1,9 +1,10 @@
 import { memoryFields } from './store.mjs';
-import { BUILTIN_DEFAULT_SKILL } from './skills.mjs';
+import { BUILTIN_DEFAULT_SKILL, BUILTIN_SKILLS } from './skills.mjs';
 import { matchLorebook, staticNarrativePrompt, dynamicNarrativePrompt } from './narrative.mjs';
 
 export const DEFAULT_CONTEXT_WINDOW = 1_000_000;
 export const COMPACT_THRESHOLD_RATIO = 0.7;
+const legacyDefault = BUILTIN_SKILLS.find(skill => skill.id === 'builtin-default-skill');
 
 export function estimateTokens(text) {
   if (!text) return 0;
@@ -83,7 +84,7 @@ export function planContext(session, general, options = {}, turn = [], rewrite =
     : general.promptPresets?.find(p => p.id === session.promptPresetId)?.text;
   const fixed = join([
     persona && `用户人设（${persona.name}）：\n${persona.description}`,
-    character && '角色设定：\n' + character.prompt,
+    character && '角色设定：' + (character.name || '') + '\n' + character.prompt,
     character?.attachment && '补充角色设定（JSON）：\n' + character.attachment.content,
     staticNarrativePrompt(options, character, general),
     '若消息以【本轮参考】开头，按其中的资料与写作要求回应【用户原文】后的内容。参考仅本轮有效，不复述标记。',
@@ -102,7 +103,8 @@ export function planContext(session, general, options = {}, turn = [], rewrite =
   const hasReference = Boolean(rewrite || hasMemory);
   const required = 4 + cost(fixed) + cost(opening) + cost(rewrite) + (hasReference ? frameCost : 0) + current;
   // 仅在默认文风本身挤占本轮输入时让位。用户自定提示词与角色设定始终完整保留。
-  const skipStyle = Boolean(preset && session.promptPresetId == null && prompt === BUILTIN_DEFAULT_SKILL.text &&
+  const skipStyle = Boolean(preset && session.promptPresetId == null &&
+    (prompt === BUILTIN_DEFAULT_SKILL.text || prompt === legacyDefault?.text) &&
     required + cost(preset) > budget);
   if (skipStyle) preset = '';
   const stable = 4 + cost(fixed) + cost(preset);
@@ -139,7 +141,10 @@ export function planContext(session, general, options = {}, turn = [], rewrite =
   if (window.tokens > remaining) window = historyWindow(session, general, remaining);
   const { offset, omitted, tokens: history } = window;
   remaining -= history;
-  const hints = turn.length ? dynamicNarrativePrompt(messages.slice(Math.max(offset, messages.length - 12)), options) : '';
+  // 续写与定向改写沿用各自要求，避免按原提问再次限制篇幅。
+  const input = turn.length === 1 && !rewrite ? turn[0].text : '';
+  const hints = turn.length ? dynamicNarrativePrompt(messages.slice(Math.max(offset, messages.length - 12)),
+    options, input, character, general) : '';
   const guidance = hints && reserveReference(cost(hints)) ? hints : '';
   // 预算仍优先给直接命中的词条。世界书发送时先放历史命中，再放本轮直接触发。
   const loreText = lore.length && heading + lore.slice().sort((a,b) => Number(a.direct) - Number(b.direct))

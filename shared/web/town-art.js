@@ -184,6 +184,7 @@ window.createTownArt = function (map) {
     }
   }
   const roofs = {
+    tavern:['#522736','#852e43','#ae4153','#ec8255'],
     bread:['#803b32','#bb4632','#e35f36','#ff9950'],
     coffee:['#205354','#217477','#389993','#76c5a6'],
     shop:['#643e59','#914c6b','#bf6181','#ed96a3'],
@@ -191,7 +192,7 @@ window.createTownArt = function (map) {
   };
   function house(style) {
     const colors = roofs[style] || ({farm:roofs.bread,cabin:roofs.coffee,library:roofs.shop,house:roofs.home})[style];
-    const shop = ['coffee','bread','shop'].includes(style);
+    const shop = ['coffee','bread','shop','tavern'].includes(style);
     const dark = '#543539';
     oval(3,1,57,9,shade);
     box(-52,-53,104,57,dark); box(-49,-48,98,48,'#eaa55e');
@@ -245,6 +246,10 @@ window.createTownArt = function (map) {
       for(let x=-4;x<6;x+=4) box(x,-56,2,4,'#ffc04f');
     } else if (style==='coffee') {
       oval(4,-52,3,3,timber); box(-5,-55,9,6,timber); box(-3,-60,1,4,wood); box(1,-59,1,3,wood);
+    } else if (style==='tavern') {
+      box(1,-56,6,7,dark);box(1,-54,4,3,'#ffe8ad');
+      box(-5,-58,9,11,dark);box(-4,-56,7,8,'#e08a34');box(-2,-55,2,6,'#ffd76c');
+      for(const x of [-4,-1,1]) oval(x,-57,2,2,'#fffad8');
     } else if (style==='library') {
       box(0,-60,1,8,dark); box(0,-53,5,1,dark);
     } else {
@@ -327,5 +332,80 @@ window.createTownArt = function (map) {
     }
     ctx.restore();
   }
-  return { floor, sprite: o => sprites.get(spriteKey(o)), player, ripples, size };
+  // 伞柄偏到手边，伞沿只覆盖发顶，保留角色的脸和表情。
+  function canopy(light,base,shade) {
+    const sprite=sheet(33,37), edge='#392d46';
+    box(23,11,2,23,edge);box(23,14,1,17,'#fff2bd');
+    box(21,34,4,2,edge);box(20,32,2,3,edge);
+    box(15,0,3,4,edge);box(16,1,1,2,light);
+    for(let x=-16;x<=16;x++) {
+      const d=Math.abs(x),y=3+Math.round(11*(1-Math.sqrt(1-(d/16)**2)));
+      const hem=Math.floor(17-Math.min(d%10,Math.abs(10-d))*.4);
+      box(x+16,y,1,hem-y+1,edge);
+      if(d<16) {
+        box(x+16,y+1,1,hem-y-1,d<5?light:d<11?base:shade);
+        box(x+16,hem-2,1,2,d<5?base:shade);
+      }
+    }
+    box(9,6,4,1,'#fff5cf');box(7,7,2,2,'#fff5cf');
+    return sprite;
+  }
+  const umbrellas=[
+    canopy('#fff49e','#ffbe39','#e97a28'),canopy('#ffb497','#ff7669','#c13f5f'),
+    canopy('#a2ffdf','#46cbb8','#208493'),canopy('#e4c2ff','#b496f2','#7553ad')
+  ];
+  function umbrella(c,id) {
+    c.drawImage(umbrellas[id==='player'?0:1+id.charCodeAt(0)%3],-16,-39);
+  }
+  // 雨丝只在初始化时绘制，之后按不同速度平移两层可平铺的像素图。
+  const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
+  function streaks(count,length) {
+    const layer=sheet(256,256);
+    for(let i=0;i<count;i++) {
+      const x=rand(252)+3,y=rand(246);
+      const color=['#bde6ff72','#d4f1ff96','#effcffb0'][rand(3)];
+      for(let j=0;j<length;j++) box(x-j,y+j*3,1,3,color);
+    }
+    return layer;
+  }
+  const drizzle=streaks(84,2),downpour=streaks(124,3);
+  function rain(c,left,top,w,h,clock,heavy) {
+    c.fillStyle=heavy?'#142c5860':'#25467536';
+    c.fillRect(left,top,w,h);
+    const t=motion.matches?0:clock;
+    function layer(sprite,speed) {
+      const dx=Math.floor(-t*speed),dy=Math.floor(t*speed*3);
+      const x0=dx+Math.floor((left-dx)/256)*256,y0=dy+Math.floor((top-dy)/256)*256;
+      for(let y=y0;y<top+h;y+=256) for(let x=x0;x<left+w;x+=256) c.drawImage(sprite,x,y);
+    }
+    layer(drizzle,heavy?48:32);
+    if(heavy) layer(downpour,72);
+  }
+  const drops=[];
+  for(let j=0;j<map.height;j+=2) for(let i=0;i<map.width;i+=2) {
+    const x=i*size+5+rand(22),y=j*size+3+rand(26);
+    const tile=map.tile(x>>4,y>>4);
+    drops.push({x,y,phase:rand(40),water:tile==='water',puddle:(tile==='path'||tile==='square')&&!rand(3)});
+  }
+  function splashes(c,left,top,w,h,clock,heavy) {
+    const frame=motion.matches?0:Math.floor(clock*12);
+    for(const {x,y,phase,water,puddle} of drops) {
+      if(x<left-8||x>left+w+8||y<top-3||y>top+h+3) continue;
+      if(puddle) {
+        c.fillStyle='#609bb385';c.fillRect(x-6,y-1,12,3);c.fillRect(x-3,y+2,6,1);
+        c.fillStyle='#e0faffb0';c.fillRect(x-4,y-1,5,1);
+      }
+      const r=(frame+phase)%(heavy?20:40);
+      if(r>3) continue;
+      c.fillStyle=r===3?'#cefbff75':'#e4ffffda';
+      if(!r) c.fillRect(x,y-2,1,3);
+      else {
+        c.fillRect(x-r-1,y,2,1);c.fillRect(x+r,y,2,1);
+        if(water||puddle) {
+          c.fillRect(x-r+1,y-1,2*r-1,1);c.fillRect(x-r+1,y+1,2*r-1,1);
+        }
+      }
+    }
+  }
+  return { floor, sprite: o => sprites.get(spriteKey(o)), player, ripples, size, umbrella, rain, splashes };
 };

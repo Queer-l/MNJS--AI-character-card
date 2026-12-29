@@ -7,7 +7,7 @@ window.mnjsTown = (() => {
   'use strict';
   const map = window.townMap;
   const speeds = [1, 2, 4, 8];
-  let dialog, panel, shop, fishing, farm, games, leaveHome;
+  let dialog, panel, shop, fishing, farm, games, bulletin, table, leaveHome;
   const gameTitle=name=>map.gameHouses.find(h=>h.door.name===name)?.title;
   const icon = path => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${path}"/></svg>`;
   const pin = icon('M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0 M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0');
@@ -47,6 +47,7 @@ window.mnjsTown = (() => {
           </svg><span>收起</span>
         </button>
       </div>
+      <button class="town-panel town-today" data-town="today" aria-label="今日活动与邀约"></button>
       <aside class="town-panel town-party" hidden aria-label="小屋邀约">
         <svg viewBox="0 0 20 18" width="36" height="34" shape-rendering="crispEdges" aria-hidden="true">
           <path fill="#122f2d" d="M0 4h20v14H0z"/><path fill="#ffeac3" d="M1 5h18v12H1z"/>
@@ -58,6 +59,8 @@ window.mnjsTown = (() => {
         <button data-town="party-join">赴约</button><button data-town="party-pass">婉拒</button>
       </aside>
       <button class="town-panel town-leave" data-town="leave">出门</button>
+      <div class="town-panel town-table-tools" role="group" aria-label="室内活动"></div>
+      <aside class="town-panel town-circle" hidden aria-label="同桌围聊"></aside>
       <button class="town-panel town-status" hidden data-town="stop"></button>
       <dialog class="town-guide" aria-label="小镇地图">
         <header><b>溪木镇</b><span>选择地点自动前往</span><button data-town="close" aria-label="关闭地图">×</button></header>
@@ -65,6 +68,8 @@ window.mnjsTown = (() => {
         <div>${map.places.map((p,i)=>`<button data-place="${i}">${p.name}${gameTitle(p.name)?'<small>'+gameTitle(p.name)+'</small>':map.fishingSpot(p)?'<small>钓鱼</small>':''}</button>`).join('')}</div>
       </dialog>
       <dialog class="town-desk" aria-label="大世界管理"></dialog>
+      <dialog class="town-desk town-dining" aria-label="围聊与聚餐"></dialog>
+      <dialog class="town-desk town-bulletin" aria-label="今日活动"></dialog>
       <dialog class="town-story" aria-label="居民交谈与邀约"></dialog>
       <dialog class="town-shop" aria-label="花间杂货铺"></dialog>
       <dialog class="town-backpack" aria-label="我的背包"></dialog>
@@ -74,6 +79,8 @@ window.mnjsTown = (() => {
     </section>`;
   }
   function closeMap() {
+    if(table?.close()) return true;
+    if(bulletin?.close()) return true;
     if(games?.close()) return true;
     if(farm?.close()) return true;
     if(fishing?.close()) return true;
@@ -106,7 +113,7 @@ window.mnjsTown = (() => {
       return edge+8;
     }
     const button = id => get('[data-town="'+id+'"]');
-    dialog = get('dialog');
+    dialog = get('.town-guide');
     let previousLook;
     function refreshIdentity() {
       const {hero}=life;
@@ -135,7 +142,9 @@ window.mnjsTown = (() => {
     }
     const controlsContext={...context,root,life,art,on,location,resetInput,redraw:()=>{dirty=true;refreshIdentity();}};
     shop=window.createTownShop(controlsContext,navigate);
-    panel=window.createTownPanel({...controlsContext,itemIcons:shop.icons,trackTask(key){
+    table=window.createTownTable(controlsContext,shop.icons);
+    bulletin=window.createTownBulletin(controlsContext,shop.icons,p=>{leaveHome();navigate(p);});
+    panel=window.createTownPanel({...controlsContext,exitRoom:()=>leaveHome(),itemIcons:shop.icons,trackTask(key){
       const task=life.trackTask(key);
       visit=task.action==='game'?games:null;noticeUntil=0;dirty=true;
     },findSupply(item){
@@ -170,32 +179,31 @@ window.mnjsTown = (() => {
     function syncRoom() {
       const inside=!!home.walker;
       root.classList.toggle('indoors',inside);
+      table.refresh();
       const place=get('.town-place');
       place.title=inside?'出门返回小镇':'打开小镇地图';
       place.setAttribute('aria-label',place.title);
-      scene.setAttribute('aria-label',inside?'我的小屋，点击床铺走到床边，靠近后可休息':'溪木镇，使用方向键或 WASD 移动，点击地图自动寻路');
+      scene.setAttribute('aria-label',inside?home.door.name+'，点击地面移动，点击桌子互动，点击门垫出门':'溪木镇，使用方向键或 WASD 移动，点击地图自动寻路');
       resetInput();
       visit=null;noticeUntil=0;wakeUntil=0;dirty=true;
     }
     function enterHome() {
-      if(paused || home.walker || !home.near()) return;
-      walker.stop();home.enter();syncRoom();life.persist();
+      if(paused || home.walker || walker.walking || !home.near()) return;
+      walker.stop();life.cancelTrack();home.enter();syncRoom();life.persist();
     }
     leaveHome=()=>{
       if(!home.walker) return false;
+      if(life.circle) table.finish();
       home.leave();syncRoom();life.persist();
       return true;
     };
-    function weather() {
-      return world.climate==='自动'?['晴','小雨','晴','薄雾','晴','晴'][Math.floor(minutes/240)%6]:world.climate;
-    }
     function sleep() {
       if(paused || !home.byBed() || performance.now()<wakeUntil) return;
       resetInput();
       home.walker.stop();
       minutes=(Math.floor(minutes/1440)+1)*1440+7*60;
       world.minutes=minutes;
-      world.weather=weather();
+      world.weather=map.weatherAt(world);
       wakeUntil=performance.now()+1500;
       if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         scene.animate([{opacity:0},{opacity:1}],{duration:900,easing:'ease-out'});
@@ -208,6 +216,7 @@ window.mnjsTown = (() => {
     if(!data.towns?.length) life.persist();
     function resize() {
       width=scene.clientWidth; height=scene.clientHeight;
+      if(life.circle) table.resize();
       const dpr = Math.min(2,window.devicePixelRatio || 1);
       scene.width=Math.round(width*dpr); scene.height=Math.round(height*dpr);
       scale=Math.max(width/art.floor.width,height/art.floor.height,
@@ -229,7 +238,7 @@ window.mnjsTown = (() => {
       dirty=true;
     }
     function location() {
-      if(home.walker) return '我的小屋';
+      if(home.walker) return home.door.name;
       const {x,y}=walker.position;
       let nearest='镇间小径', dist=5;
       for (const p of map.places) {
@@ -287,7 +296,30 @@ window.mnjsTown = (() => {
         button('party-pass').textContent=party.joined?'取消':'婉拒';
       }
     }
+    function roomAction() {
+      if(!home.walker) return '';
+      const name=home.door.name;
+      if(life.routine.ready()) return 'visit';
+      if(name==='琥珀酒馆') return 'tavern';
+      if(name==='我的小屋') return home.byBed()?'sleep':'';
+      if(name===data.townShop.name) return 'enter';
+      if(gameTitle(name)) return 'game';
+      return map.services[name]&&!world.stamps?.includes(Math.floor(minutes/1440)+'-'+name)?'service':'';
+    }
+    function useRoom() {
+      if(paused) return;
+      switch(roomAction()) {
+        case 'tavern': table.show('guests');break;
+        case 'visit': bulletin.visit();break;
+        case 'sleep': sleep();break;
+        case 'enter': shop.show(shopTab);break;
+        case 'game': games.show();break;
+        case 'service': bulletin.service();break;
+        default: if(home.door.name!=='我的小屋') context.flash('今天已经体验过了，明天再来吧');
+      }
+    }
     function updateHud(anchor) {
+      bulletin.update();
       updateInvite();
       if(balance!==world.playerMoney) {balance=world.playerMoney;refreshIdentity();}
       const m=Math.floor(minutes);
@@ -296,7 +328,9 @@ window.mnjsTown = (() => {
         const el=get(selector);
         if(el.textContent!==value) el.textContent=value;
       };
-      set('.town-time i',world.weather==='小雨'?'☂':world.weather==='薄雾'?'☁':m%1440>=360&&m%1440<1080?'☀':'☾');
+      const rainy=map.isRain(world.weather);
+      get('.town-time i').classList.toggle('raining',rainy);
+      set('.town-time i',rainy?world.weather:world.weather==='薄雾'?'☁':m%1440>=360&&m%1440<1080?'☀':'☾');
       set('.town-time span','第 '+(Math.floor(m/1440)+1)+' 天');
       set('.town-time strong',time(Math.floor(m/60)%24)+':'+time(m%60));
       set('.town-place span',location());
@@ -304,9 +338,10 @@ window.mnjsTown = (() => {
       get('.town-task-count').hidden=!count;
       set('.town-task-count',String(count));
       const now=performance.now(),blocked=noticeUntil>now, waking=now<wakeUntil;
-      const nearby=!paused&&!blocked&&!waking&&(home.walker ? (home.byBed()?'sleep':'') :
-        home.near()?'home':shop.near()?'enter':farm.near()?'field':games.near()?'game':fishing.spot()?'fish':'');
-      const walking=activeWalker().path.length;
+      const event=bulletin.onSite();
+      const walking=activeWalker().walking;
+      const nearby=!paused&&!blocked&&!waking&&!walking&&(home.walker ? roomAction() :
+        home.near()?'home':bulletin.catNear()?'cat':farm.near()?'field':fishing.spot()?'fish':event?'festival':'');
       status.hidden=!(paused || blocked || walking || nearby || waking);
       status.disabled=waking&&!paused;
       status.classList.toggle('nearby',!!nearby);
@@ -315,7 +350,13 @@ window.mnjsTown = (() => {
       if (paused) set('.town-status',walking?'已规划路线 · 继续':'已暂停 · 点击继续');
       else if(waking) set('.town-status','早安 · 第 '+(Math.floor(m/1440)+1)+' 天 07:00');
       else if (blocked) set('.town-status','这里无法通行');
-      else if(nearby==='game') set('.town-status','进屋玩'+games.near().title);
+      else if(nearby==='visit') set('.town-status','一起坐坐');
+      else if(nearby==='tavern') set('.town-status','邀请入座');
+      else if(nearby==='cat') set('.town-status','查看小猫');
+      else if(nearby==='festival') set('.town-status','参加'+event.title);
+      else if(nearby==='game') set('.town-status','玩'+gameTitle(home.door.name));
+      else if(nearby==='service') set('.town-status',map.services[home.door.name][0]);
+      else if(nearby==='home') set('.town-status','进入'+home.near().name);
       else set('.town-status',({home:'进入我的小屋',sleep:'休息至次日 07:00',enter:'进入商店',field:'管理农田',fish:'钓鱼'})[nearby]||'自动行走中 · 停止');
       if(nearby) placeInteraction(anchor);
     }
@@ -327,7 +368,9 @@ window.mnjsTown = (() => {
       const overview=get('.town-guide canvas').getContext('2d');
       overview.drawImage(art.floor,0,0);
       farm.paint(overview);
+      bulletin.paint(overview,coord,clock);
       for(const o of map.objects) object(overview,o);
+      bulletin.paintCat(overview,coord,clock);
       for(const a of life.members.values()) {
         const {x,y}=a.walker.position;
         overview.fillStyle='#162b32';overview.fillRect(coord(x)-10,coord(y)-10,20,20);
@@ -381,12 +424,12 @@ window.mnjsTown = (() => {
       const fade=speech.pages.length===1?(page.seconds-speech.elapsed)/.42:1;
       bubble.style.opacity=String(Math.min(1,fade,speech.elapsed/.14));
     }
-    function actorLabel(a) {
+    function actorLabel(a,seat) {
       let entry=tags.get(a);
       if(!entry) {
         const tag=document.createElement('button');
         tag.type='button';
-        tag.addEventListener('click',()=>panel.meet(a));
+        tag.addEventListener('click',()=>{if(!life.circle)panel.meet(a);});
         const bubble=document.createElement('div');
         bubble.className='town-bubble';
         bubble.hidden=true;
@@ -398,8 +441,8 @@ window.mnjsTown = (() => {
       }
       const {tag,bubble}=entry;
       const {x,y}=a.walker.position;
-      const left=(coord(x)-cx)*scale,top=(coord(y)-cy-29)*scale;
-      const feet=(coord(y)-cy+5)*scale;
+      const left=seat?seat.x:(coord(x)-cx)*scale,top=seat?seat.y-29*seat.scale:(coord(y)-cy-(map.isRain(world.weather)?41:29))*scale;
+      const feet=seat?seat.y+5*seat.scale:(coord(y)-cy+5)*scale;
       const outside=left<0||left>width||feet<0||top>height;
       tag.hidden=outside||top<35;
       if(outside) {bubble.hidden=true;return;}
@@ -410,8 +453,17 @@ window.mnjsTown = (() => {
       drawBubble(entry,a.speech,left,top,feet);
     }
     function draw() {
+      const present=life.circle?life.circle.ids.map(life.actor).filter(life.together):[...life.members.values()].filter(life.together);
+      for(const [a,{tag,bubble}] of tags) {
+        if(life.members.get(a.id)!==a){tag.remove();bubble.remove();tags.delete(a);}
+        else if(!life.together(a)||life.circle&&!life.seated(a.id)||home.walker&&present.length>5) {tag.hidden=true;bubble.hidden=true;}
+      }
       if(home.walker) {
-        updateHud(home.draw(ctx,width,height,clock));
+        usedBubbles.length=0;
+        present.sort((a,b)=>Number(life.routine.reserved(b))-Number(life.routine.reserved(a)));
+        table.refresh();
+        const plate=life.circle?.dish&&shop.plate(life.circle.dish);
+        updateHud(home.draw(ctx,width,height,clock,present,actorLabel,life.circle,plate));
         return;
       }
       const p=walker.position, x=coord(p.x), y=coord(p.y);
@@ -423,19 +475,21 @@ window.mnjsTown = (() => {
       ctx.translate(-cx,-cy);
       ctx.drawImage(art.floor,0,0);
       if(cy<160) farm.paint(ctx);
+      bulletin.paint(ctx,coord,clock);
       const step=Math.floor(clock*5);
       for(const [a,b] of art.ripples) {
         ctx.fillStyle='#c1f5ec';
         ctx.fillRect(a+(step+b)%5,b,4,1);
       }
+      const rainy=map.isRain(world.weather),heavy=world.weather==='大雨';
+      if(rainy) art.splashes(ctx,cx,cy,w,h,clock,heavy);
       for (const point of walker.path) {
         ctx.fillStyle='#826440'; ctx.fillRect(coord(point.x)-2,coord(point.y)-2,5,5);
         ctx.fillStyle='#fff7b0'; ctx.fillRect(coord(point.x)-1,coord(point.y)-1,3,3);
       }
       const visible=map.objects.filter(o=>coord(o.x)>cx-64 && coord(o.x)<cx+w+64 && coord(o.y)>cy-24 && coord(o.y)<cy+h+88);
       usedBubbles.length=0;
-      for(const [a,{tag,bubble}] of tags) if(life.members.get(a.id)!==a){tag.remove();bubble.remove();tags.delete(a);}
-      const people=[...life.members.values(),life.hero].sort((a,b)=>a.walker.position.y-b.walker.position.y);
+      const people=[...present,life.hero].sort((a,b)=>a.walker.position.y-b.walker.position.y);
       let i=0;
       function drawUntil(row) {
         while(i<people.length && people[i].walker.position.y<row) {
@@ -444,6 +498,7 @@ window.mnjsTown = (() => {
           const action=a.walker.walking?'move':a.speech?'talk':'rest';
           ctx.save();ctx.translate(Math.round(coord(pos.x)),Math.round(coord(pos.y)));
           window.townPixels.draw(ctx,art,a.look,action,action==='talk'?'down':a.walker.facing,clock);
+          if(rainy) art.umbrella(ctx,a.id);
           ctx.restore();
         }
       }
@@ -467,6 +522,7 @@ window.mnjsTown = (() => {
         }
       }
       drawUntil(Infinity);
+      bulletin.paintCat(ctx,coord,clock);
       const hour=(minutes/60)%24;
       const night=Math.min(1,Math.max(0,Math.abs(hour-12)-5)/2);
       if(night) {
@@ -484,16 +540,9 @@ window.mnjsTown = (() => {
       }
       if(world.weather==='薄雾') {
         ctx.fillStyle='#e2faf84a';ctx.fillRect(cx,cy,w,h);
-      } else if(world.weather==='小雨') {
-        ctx.fillStyle='#182c552f';ctx.fillRect(cx,cy,w,h);
-        ctx.fillStyle='#d6edff8a';
-        for(let n=0;n<100;n++) {
-          const a=cx+(n*173+w-clock*22%w)%w,b=cy+(n*79+clock*120)%h;
-          ctx.fillRect(Math.floor(a),Math.floor(b),1,3);
-        }
-      }
+      } else if(rainy) art.rain(ctx,cx,cy,w,h,clock,heavy);
       ctx.fillStyle='#503831';
-      const top=Math.round(y)-35+Math.round(Math.sin(clock*3));
+      const top=Math.round(y)-(rainy?48:35)+Math.round(Math.sin(clock*3));
       for(let i=0;i<=5;i++) ctx.fillRect(Math.round(x)-5+i,top+i,11-2*i,1);
       ctx.fillStyle='#ffe277';
       for(let i=0;i<=3;i++) ctx.fillRect(Math.round(x)-3+i,top+i+1,7-2*i,1);
@@ -519,19 +568,23 @@ window.mnjsTown = (() => {
       shopTab=tab;
       const house=map.objects.find(o=>o.type==='house' && Math.abs(o.x-point.x)<=3 && point.y>=o.y-5 && point.y<=o.y);
       if (house) point={x:house.x,y:house.y+1};
-      visit=point.x===home.door.x && point.y===home.door.y?home:
-        point.x===data.townShop.x && point.y===data.townShop.y?shop:point===map.farmGate?farm:
-        map.gameHouses.some(h=>point.x===h.door.x && point.y===h.door.y)?games:null;
-      if(visit?.near()) {arrive();return;}
+      const door=map.doors.find(p=>p.x===point.x&&p.y===point.y);
+      visit=door?(door.name===data.townShop.name&&tab!=='buy'?shop:
+        world.gathering?.joined&&world.gathering.place===door.name?games:home):point===map.farmGate?farm:null;
+      if(!walker.walking&&visit?.near()&&(visit!==home||home.near()===door)) {arrive();return;}
       noticeUntil=walker.navigate(point)?0:performance.now()+1300;
       if(noticeUntil) visit=null;
       dirty=true;
     }
     function clickMap(event,overview) {
+      if(life.circle) return;
       const rect=event.currentTarget.getBoundingClientRect();
       const a=(event.clientX-rect.left)/rect.width,b=(event.clientY-rect.top)/rect.height;
       if(home.walker) {
         const result=home.click(a*width,b*height);
+        if(result==='cook') {table.show('cook');return;}
+        if(result==='service') {useRoom();return;}
+        if(result?.r) {panel.meet(result);return;}
         if(result==='leave') {leaveHome();return;}
         noticeUntil=result==='blocked'?performance.now()+1000:0;
         dirty=true;
@@ -540,7 +593,12 @@ window.mnjsTown = (() => {
       if(overview) closeMap();
       if(!overview) {
         const x=cx+a*width/scale,y=cy+b*height/scale;
-        const resident=[...life.members.values()].find(r=>Math.abs(coord(r.walker.position.x)-x)<12 &&
+        const cat=map.stray(world);
+        if(cat&&Math.abs(coord(cat.x)-x)<12&&Math.abs(coord(cat.y)-y-8)<16) {
+          if(bulletin.catNear()) bulletin.show();else navigate(cat);
+          return;
+        }
+        const resident=[...life.members.values()].find(r=>!r.r.inside&&Math.abs(coord(r.walker.position.x)-x)<12 &&
           y>=coord(r.walker.position.y)-27 && y<=coord(r.walker.position.y)+6);
         if(resident) {panel.meet(resident);return;}
       }
@@ -600,6 +658,8 @@ window.mnjsTown = (() => {
         case 'in': changeZoom(.25); break;
         case 'out': changeZoom(-.25); break;
         case 'map': if(!leaveHome()) overview(); break;
+        case 'cat': case 'festival': case 'today': bulletin.show();break;
+        case 'tavern': case 'visit': case 'service': useRoom();break;
         case 'home': enterHome(); break;
         case 'leave': leaveHome(); break;
         case 'sleep': sleep(); break;
@@ -625,11 +685,13 @@ window.mnjsTown = (() => {
     on(window,'pagehide',life.persist);
     on(window,'keydown',e=>{
       if (dialog.open || document.querySelector('dialog[open]') || e.altKey || e.ctrlKey || e.metaKey) return;
+      if(life.circle) {if(e.code==='Escape') table.close();return;}
       if (e.code==='Escape') { if(!leaveHome()) {life.cancelTrack();visit=null;walker.stop();} return; }
       if (e.code==='KeyE' && (home.walker || home.near())) {
-        if(!e.repeat) {if(home.walker) sleep();else enterHome();}
+        if(!e.repeat) {if(home.walker) useRoom();else enterHome();}
         return;
       }
+      if(e.code==='KeyE'&&!paused&&!e.repeat&&(bulletin.catNear()||bulletin.onSite())) {bulletin.show();return;}
       if (e.code==='KeyF' && !home.walker && !paused && !e.repeat) {fishing.show();return;}
       if (e.code==='KeyE' && shop.near()) {shop.show('buy');return;}
       if (e.code==='KeyE' && farm.near()) {farm.show();return;}
@@ -689,9 +751,8 @@ window.mnjsTown = (() => {
     const held=(a,b)=>Number(keys.has(a)||keys.has(b));
     function tick(now) {
       frame=requestAnimationFrame(tick);
-      if (dialog.open || (shop.open&&!shop.live) || fishing.open || farm.open || games.open || document.hidden || !width || !height) { last=undefined; return; }
+      if (dialog.open || table.open || bulletin.open || (shop.open&&!shop.live) || fishing.open || farm.open || games.open || document.hidden || !width || !height) { last=undefined; return; }
       panel.tick();
-      world.weather=weather();
       if(panel.open){last=undefined;return;}
       const dt=last===undefined?0:Math.min(.1,(now-last)/1000);
       if(!dirty && (paused || dt<1/30-.001)) return;
@@ -700,13 +761,14 @@ window.mnjsTown = (() => {
         clock+=dt;
         minutes+=dt*speed;
         world.minutes=minutes;
+        world.weather=map.weatherAt(world);
         const dx=axisX || held('KeyD','ArrowRight')-held('KeyA','ArrowLeft');
         const dy=axisY || held('KeyS','ArrowDown')-held('KeyW','ArrowUp');
         if(dx||dy) {life.cancelTrack();noticeUntil=0;visit=null;}
-        activeWalker().advance(dt,dx,dy);
-        if(home.walker) world.room=home.walker.cell;
-        if(visit && !walker.walking) arrive();
+        if(!life.circle) activeWalker().advance(dt,dx,dy);
+        if(home.walker) home.update();
         life.tick(dt);
+        if(visit && !walker.walking) arrive();
       }
       if(shop.live) shop.tick();
       draw(); dirty=false;
@@ -716,7 +778,8 @@ window.mnjsTown = (() => {
       cancelAnimationFrame(frame);
       releaseStick();
       fishing.dispose();
-      games.dispose(); games=null;
+      games.dispose(); games=null;bulletin=null;table=null;
+      life.endCircle();
       life.close();
       controller.abort(); observer.disconnect(); walker.stop(); dialog=null;panel=null;shop=null;fishing=null;farm=null;leaveHome=null;
     };

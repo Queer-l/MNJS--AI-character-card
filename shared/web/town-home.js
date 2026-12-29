@@ -1,36 +1,55 @@
 // 室内使用独立的格子坐标。镇上的行走器留在门口，出门时继续使用。
 window.createTownHome=function(map,art,world,hero) {
   'use strict';
-  const door=map.places.find(p=>p.name==='我的小屋');
+  let door;
+  const near=()=>map.buildingAt(hero.walker.position);
+  const style=()=>map.objects.find(o=>o.name===door.name)?.style;
   const entry={x:7,y:9}, bedside={x:3,y:7};
+  const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
   let walker, left, top, scale, backdrop, lighting;
-  const near=()=>Math.hypot(hero.walker.position.x-door.x,hero.walker.position.y-door.y)<=1.5;
+  const guests=[];
   function clear(x,y) {
     if(!Number.isInteger(x)||!Number.isInteger(y)||x<1||x>13||y<4||y>10) return false;
+    if(door.name!=='我的小屋') {
+      if(y<=5&&(x<=4||x>=10)) return false;
+      if(x>=5&&x<=9&&y>=6&&y<=7) return false;
+      return !(y>=8&&y<=9&&(x<=2||x>=11));
+    }
     if(x<=4&&y<=6 || x===5&&y===4) return false; // 床与床头柜
     if(x>=10&&y<=5 || x===11&&y===6) return false; // 书桌与凳子
     if(y>=8&&(x<=2||x>=11)&&y<=9) return false; // 盆栽与收纳箱
     return true;
   }
   function enter(saved) {
+    door=saved?map.doors.find(d=>d.name===(saved.name||'我的小屋')):near();
+    if(!door) {world.room=null;return;}
+    lighting=undefined;
     walker=map.createWalker(saved&&clear(saved.x,saved.y)?saved:entry,clear);
-    world.room=walker.cell;
+    update();
   }
+  function update() {world.room={...walker.cell,name:door.name};}
   if(world.room) enter(world.room);
   function leave() {walker=null;world.room=null;}
   function byBed() {
-    if(!walker) return false;
+    if(!walker||door.name!=='我的小屋') return false;
     const {x,y}=walker.position;
     return Math.hypot(Math.max(0,x-3.8),Math.max(0,y-6))<=1.55;
   }
   function click(x,y) {
     const a=(x-left)/scale,b=(y-top)/scale;
     if(a>=96&&a<144&&b>=154&&b<188) return 'leave';
-    const bed=a>=20&&a<74&&b>=39&&b<=113;
+    const guest=guests.find(g=>Math.abs(g.x-a)<11&&b>=g.y-29&&b<=g.y+4);
+    if(guest) return guest.actor;
+    const room=style();
+    if((['bread','coffee','tavern','house'].includes(room)&&a>=20&&a<=81&&b>=40&&b<=86)||
+       (room==='home'&&a>=160&&a<=220&&b>=60&&b<=92)||
+       (room==='farm'&&a>=178&&a<=220&&b>=120&&b<=151)) return 'cook';
+    if(door.name!=='我的小屋'&&a>=78&&a<=162&&b>=78&&b<=129) return 'service';
+    const bed=door.name==='我的小屋'&&a>=20&&a<74&&b>=39&&b<=113;
     return walker.navigate(bed?bedside:{x:Math.floor(a/16),y:Math.floor(b/16)})?'walk':'blocked';
   }
 
-  function furnish(night) {
+  function furnish(night,rainy) {
     const sheet=document.createElement('canvas');
     sheet.width=240;sheet.height=192;
     const c=sheet.getContext('2d');
@@ -81,11 +100,11 @@ window.createTownHome=function(map,art,world,hero) {
     panel(101,174,38,10,dark,honey,gold);
     // 带窗格的窗户和束起的帘子
     panel(90,16,60,36,dark,honey,gold);
-    box(94,19,52,29,night?'#38517c':'#8ed6dc');
-    if(night) {
+    box(94,19,52,29,night?'#38517c':rainy?'#7097af':'#8ed6dc');
+    if(night&&!rainy) {
       diamond(131,26,5,ivory);diamond(133,24,4,'#38517c');
       for(const x of [100,109,124,139]) box(x,22+x%7,1,2,ivory);
-    } else {
+    } else if(!rainy) {
       box(100,26,16,3,ivory);box(105,24,6,2,ivory);box(128,24,12,2,ivory);
     }
     for(let i=0;i<52;i++) {
@@ -113,6 +132,9 @@ window.createTownHome=function(map,art,world,hero) {
     }
     panel(98,157,44,15,dark,green,teal);
     for(let y=0;y<4;y++) box(113+y*2,161+y*2,14-y*4,2,ivory);
+    if(style()!=='home') {
+      furnishVenue(style(),{box,panel,plant,diamond,ink,wood,honey,gold,ivory,dark,shadow,teal,green});
+    } else {
     // 单人床、折边被子、枕头、床头灯
     box(23,62,52,53,shadow);
     panel(23,42,48,67,ink,wood,honey);panel(28,46,38,12,dark,honey,gold);
@@ -143,15 +165,17 @@ window.createTownHome=function(map,art,world,hero) {
     panel(179,130,39,23,ink,wood,honey);panel(179,127,39,14,ink,honey,gold);
     for(const x of [184,209]) box(x,129,3,22,dark);
     panel(194,137,9,9,dark,gold);
+    }
     if(night) box(0,0,240,192,'#25224d60');
-    else for(let i=0;i<65;i++) for(const x of [99,122]) box(x-(i>>1),59+i,18,1,'#fff5b92a');
+    else if(!rainy) for(let i=0;i<65;i++) for(const x of [99,122]) box(x-(i>>1),59+i,18,1,'#fff5b92a');
     const glow=c.createRadialGradient(83,45,2,83,45,night?49:21);
     glow.addColorStop(0,'#fff8bcdb');glow.addColorStop(1,'#ffad3800');box(30,0,105,99,glow);
     return sheet;
   }
-  function draw(ctx,width,height,clock) {
+  function draw(ctx,width,height,clock,visitors,actorLabel,circle,plate) {
     const night=world.minutes%1440<360||world.minutes%1440>=1080;
-    if(lighting!==night) {backdrop=furnish(night);lighting=night;}
+    const rainy=map.isRain(world.weather),light=(night?2:0)+(rainy?1:0);
+    if(lighting!==light) {backdrop=furnish(night,rainy);lighting=light;}
     const padding=Math.min(72,height*.15);
     scale=Math.min((width-12)/240,(height-padding*2)/192);
     left=(width-scale*240)/2;top=(height-scale*192)/2;
@@ -160,13 +184,170 @@ window.createTownHome=function(map,art,world,hero) {
     ctx.imageSmoothingEnabled=false;
     ctx.translate(left,top);ctx.scale(scale,scale);
     ctx.drawImage(backdrop,0,0);
+    if(rainy) {
+      const heavy=world.weather==='大雨';
+      const t=reducedMotion.matches?0:Math.floor(clock*(heavy?42:24));
+      ctx.fillStyle='#daf6ffcd';
+      for(let i=0;i<(heavy?16:7);i++) {
+        const x=(i%2?124:104)+(i*7)%13,y=19+(t+i*11)%27;
+        if(y<=29||y>=35) ctx.fillRect(x,y,1,3);
+      }
+    }
+    // 夜间壁炉与烛光在静态家具层上方闪动。
+    if(style()==='tavern') {
+      for(const [x,y] of [[50,70],[82,35],[155,35],[123,96]]) {
+        const glow=ctx.createRadialGradient(x,y,0,x,y,23+2*Math.sin(clock*5+x));
+        glow.addColorStop(0,'#ffbf5399');glow.addColorStop(1,'#ed6c2200');
+        ctx.fillStyle=glow;ctx.fillRect(x-26,y-26,52,52);
+      }
+    }
+    const atHome=style()==='home';
+    if(circle&&atHome) {
+      ctx.fillStyle='#472e36';ctx.fillRect(78,98,84,33);
+      ctx.fillStyle='#ae603c';ctx.fillRect(80,100,80,29);
+      ctx.fillStyle='#ffd783';ctx.fillRect(80,100,80,2);
+      ctx.fillStyle='#773e3b';ctx.fillRect(80,124,80,3);
+    }
+    if(plate) {
+      const y=atHome?113:101;
+      ctx.fillStyle='#472e36';ctx.fillRect(83,y-10,74,22);
+      ctx.fillStyle='#964447';ctx.fillRect(84,y-9,72,20);
+      ctx.fillStyle='#ffcf76';ctx.fillRect(84,y+9,72,1);
+      for(const x of [98,120,142]) {
+        ctx.drawImage(plate,x-8,y-8);
+        ctx.fillStyle='#fff1bfaa';
+        for(let i=0;i<3;i++)ctx.fillRect(x+Math.round(Math.sin(clock*4+i+x)),y-11-i*3,2,2);
+      }
+    }
     ctx.fillStyle='#fff3b2';
-    for(const p of walker.path) ctx.fillRect(p.x*16+7,p.y*16+7,3,3);
+    if(!circle) for(const p of walker.path) ctx.fillRect(p.x*16+7,p.y*16+7,3,3);
+    guests.length=0;
+    const seats=atHome?[[64,126],[177,126],[92,148],[148,148],[119,93]]:[[59,117],[181,117],[92,146],[148,146],[119,83]];
+    visitors.slice(0,seats.length).forEach((actor,i)=>{
+      const [x,y]=seats[i];
+      guests.push({actor,x,y});
+      actorLabel(actor,{x:left+x*scale,y:top+y*scale,scale});
+      ctx.save();ctx.translate(x,y);
+      window.townPixels.draw(ctx,art,actor.look,actor.speech?'talk':circle?'idle':'rest',i===0?'right':i===1?'left':'down',clock);
+      ctx.restore();
+    });
     const p=walker.position;
-    const x=Math.round(p.x*16)+8,y=Math.round(p.y*16)+8;
+    const x=circle?120:Math.round(p.x*16)+8,y=circle?150:Math.round(p.y*16)+8;
     ctx.translate(x,y);
-    window.townPixels.draw(ctx,art,hero.look,walker.walking?'move':'rest',walker.facing,clock);
+    window.townPixels.draw(ctx,art,hero.look,circle?'idle':walker.walking?'move':'rest',circle?'down':walker.facing,clock);
     return {x:left+x*scale,y:top+y*scale,scale};
   }
-  return {door,near,byBed,enter,leave,click,draw,get walker(){return walker;}};
+  return {get door(){return door;},near,byBed,enter,leave,click,draw,update,get walker(){return walker;}};
 };
+
+// 不同场所共用门、窗和碰撞区域，柜台、墙面与桌面陈设随经营内容变化。
+function furnishVenue(style,{box,panel,plant,diamond,ink,wood,honey,gold,ivory,dark,shadow,teal,green}) {
+  const colors={tavern:'#913e45',bread:'#cf6342',coffee:'#387565',shop:'#698643',library:'#4d648d',cabin:'#86445d',farm:'#ba7137',house:'#527c93'};
+  const accent=colors[style];
+  const games=['library','cabin'].includes(style);
+  const red='#c34c39';
+  function bread(x,y) {
+    for(let j=0;j<8;j++) {
+      const d=[4,2,1,0,0,1,2,4][j];
+      box(x+d,y+j,16-2*d,1,j===7?dark:j>=5?wood:j<2?gold:honey);
+    }
+    for(let i=0;i<3;i++) box(x+4+i*3,y+1,2,3,ivory);
+  }
+  function cup(x,y) {
+    panel(x+7,y+1,7,7,dark,ivory);panel(x,y,10,10,dark,ivory);
+    box(x+1,y+1,8,3,wood);box(x+1,y+1,8,1,gold);
+    box(x+3,y-6,1,4,ivory);box(x+6,y-9,1,5,ivory);
+  }
+  function pot(x,y,i) {
+    panel(x,y,11,11,dark,[red,teal,honey,'#9970a1'][i%4],gold);
+    box(x+1,y-2,9,3,ink);box(x+2,y-2,7,2,ivory);
+    box(x+2,y+4,7,3,ivory);
+  }
+  function shelf(x,books) {
+    panel(x,20,57,66,ink,wood,honey);
+    for(let j=0;j<3;j++) {
+      const y=24+j*18;
+      box(x+4,y,49,16,dark);box(x+4,y+16,49,1,gold);
+      if(books) for(let i=0;i<9;i++) {
+        const h=9+(i+j*3)%7,b=x+6+i*5;
+        box(b,y+16-h,4,h,[teal,red,honey,accent,'#93ae86'][(i+j)%5]);
+        box(b,y+17-h,3,1,gold);box(b,y+13,3,1,ivory);
+      } else if(style==='bread') {
+        bread(x+7,y+6);bread(x+24,y+6);bread(x+37,y+6);
+      } else for(let i=0;i<4;i++) pot(x+5+i*12,y+5,i+j);
+    }
+    box(x+3,80,51,3,dark);
+  }
+  if(['bread','coffee','cabin','house','tavern'].includes(style)) {
+    for(let j=0;j<8;j++) for(let i=0;i<4;i++) {
+      const x=29+i*11+j%2*4;
+      box(x,15+j*8,11,8,dark);box(x+1,16+j*8,9,6,j%2?wood:'#995033');
+    }
+    panel(21,43,60,43,ink,wood,honey);panel(27,51,48,34,dark,ink);
+    panel(20,40,63,8,ink,honey,gold);
+    for(let i=0;i<3;i++) {
+      const x=39+i*11;
+      diamond(x,71,9,red);diamond(x,73,6,honey);diamond(x,74,3,gold);
+    }
+    box(30,79,42,3,dark);
+    if(style==='bread') {bread(32,63);bread(50,63);}
+    if(style==='coffee') {cup(35,30);pot(56,29,0);}
+  } else shelf(21,style==='library');
+  if(style==='tavern') {
+    panel(162,18,54,69,ink,dark,wood);
+    for(const y of [42,62]) {
+      panel(159,y,60,6,ink,wood,gold);
+      for(let i=0;i<5;i++) {
+        const x=165+i*10;
+        panel(x,y-12,8,13,ink,[green,red,teal][(i+y)%3],honey);
+        box(x+2,y-16,4,6,ink);box(x+2,y-17,4,2,gold);box(x+2,y-7,4,3,ivory);
+      }
+    }
+    panel(156,69,66,19,ink,wood,honey);panel(153,66,71,8,dark,honey,gold);
+    for(const x of [171,198]) panel(x,81,13,9,ink,red,honey);
+    for(const x of [182,202]) {
+      panel(x,121,18,30,ink,wood,honey);
+      for(const y of [125,143]) panel(x,y,18,5,dark,gold);
+      box(x+7,131,3,11,honey);
+    }
+  } else if(['house','farm'].includes(style)) {
+    panel(160,51,60,34,ink,accent,honey);panel(162,64,56,17,dark,honey,ivory);
+    for(const x of [165,199]) panel(x,54,15,14,ink,ivory,gold);
+    for(let x=166;x<214;x+=6) box(x,72,3,6,accent);
+    plant(189,51);
+  } else shelf(161,games);
+  plant(34,150);
+  if(games||style==='coffee'||style==='house') plant(204,148);
+  else if(style!=='tavern') {
+    panel(179,126,39,25,ink,wood,gold);
+    for(let i=0;i<7;i++) {
+      const x=185+i*4;
+      diamond(x,127-(i%2)*5,5,i%2?red:gold);box(x,120-(i%2)*5,3,3,green);
+    }
+    for(let i=0;i<3;i++) box(181,132+i*6,35,4,honey);
+  }
+  // 吊灯、横幅、铆钉与长桌
+  for(const x of [82,155]) {
+    box(x,13,2,18,ink);panel(x-5,28,12,16,dark,gold,ivory);
+    box(x-3,31,6,10,ivory);box(x-6,27,14,3,dark);
+  }
+  box(78,108,86,23,shadow);
+  for(const x of [83,150]) panel(x,112,8,18,ink,wood);
+  panel(78,91,84,32,ink,wood,honey);panel(78,88,84,29,ink,honey,gold);
+  panel(82,91,76,23,dark,accent,gold);
+  for(let x=86;x<155;x+=6) box(x,110,3,1,gold);
+  if(games) {
+    for(const x of [89,103,117,131]) {
+      panel(x,94,12,15,ink,ivory);diamond(x+6,101,3,x%3?red:green);
+    }
+    diamond(150,102,5,ink);diamond(150,101,3,gold);
+  } else if(style==='tavern') {
+    for(const x of [91,108,137]) {cup(x,96);box(x+2,98,6,6,gold);box(x+1,96,8,3,ivory);}
+    box(122,97,4,9,ivory);diamond(124,94,3,gold);
+  } else if(style==='coffee'||style==='house') {
+    cup(92,97);cup(134,97);bread(113,96);
+  } else for(let i=0;i<3;i++) {
+    if(style==='bread') bread(88+i*24,97);
+    else pot(91+i*23,96,i);
+  }
+}

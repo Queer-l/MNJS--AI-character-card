@@ -19,11 +19,12 @@ window.townPixels = (() => {
   }
   function draw(ctx,art,look,action,direction,clock) {
     const moving=action==='move', talking=action==='talk';
-    const frame=Math.floor(clock*(moving?8:talking?6:2.5))%4;
+    const idle=action==='idle';
+    const frame=idle?0:Math.floor(clock*(moving?8:talking?6:2.5))%4;
     const {img,key}=look;
     if(img?.naturalWidth) {
       const size=img.naturalWidth/4;
-      const row=moving?['down','left','right','up'].indexOf(direction):talking?4:5;
+      const row=moving||idle?['down','left','right','up'].indexOf(direction):talking?4:5;
       ctx.fillStyle='#28333255';
       ctx.fillRect(-7,2,15,3);
       ctx.imageSmoothingEnabled=false;

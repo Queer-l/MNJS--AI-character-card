@@ -3,6 +3,7 @@ window.createTownLife = function (context,world,player) {
   'use strict';
   const {data,call,flash,render}=context;
   const map=window.townMap;
+  world.weather=map.weatherAt(world);
   world.farm??=structuredClone(data.townShop.emptyFarm);
   const members=new Map(), queue=[], running=new Set();
   const persona=data.personas?.find(p=>p.id===(world.personaId||data.activePersonaId))||{name:'旅行者'};
@@ -20,13 +21,16 @@ window.createTownLife = function (context,world,player) {
   let farmBusy=false, retryFarm=0;
   const jobFor=id=>world.farm.jobs.find(j=>j.state==='working'&&j.worker===id);
   const atTable=id=>!!world.gathering?.ids.includes(id);
-  const idleResidents=()=>[...members.values()].filter(a=>!onTask(a.id)&&!atTable(a.id)&&!a.pending&&!a.speech&&!a.meeting&&focus!==a.id&&
+  let circle=null;
+  const seated=id=>!!circle?.ids.includes(id);
+  const idleResidents=()=>[...members.values()].filter(a=>!seated(a.id)&&!routine.reserved(a)&&!onTask(a.id)&&!atTable(a.id)&&!a.pending&&!a.speech&&!a.meeting&&focus!==a.id&&
     !a.walker.walking&&!a.r.destination&&!a.r.invitation&&!a.r.plan.length&&a.r.wait<=time()&&!jobFor(a.id)).map(a=>a.id);
   const usage=()=> (data.townUsage||[]).filter(v=>v.id===world.id&&v.time>now()-3600000).length;
   const profile=()=>data.profiles.find(p=>p.id===(world.profileId||data.activeId));
   function attach(r) {
     const role=data.roles.find(c=>c.id===r.id);
     if(!role) return;
+    r.coins??=12;r.bag??={};r.shifts??=[];r.inside??='';
     r.mood??=65;
     r.socialNeed??=45;
     r.needsAt??=time();
@@ -39,6 +43,10 @@ window.createTownLife = function (context,world,player) {
     members.set(r.id,a);
   }
   world.residents.forEach(attach);
+  const routine=window.createTownRoutine({world,members,place,board:()=>tasks,move,feel,bond,remember,speak,note,persist,
+    free:a=>!seated(a.id)&&!a.pending&&!jobFor(a.id)&&!atTable(a.id)&&!onTask(a.id)&&!a.meeting&&!a.r.invitation&&focus!==a.id,
+    items:data.townShop.items});
+  const together=a=>a.r.inside===(world.room?.name||'');
   function snapshot() {
     world.player={...player.cell};
     world.residents=[...members.values()].map(a=>Object.assign(a.r,a.walker.cell));
@@ -128,8 +136,12 @@ window.createTownLife = function (context,world,player) {
       const result=await call('townFarm',world.id,op,{...args,idle:idleResidents()});
       applyInventory(result);
       world.farm=result.farm;
+      for(const {id,coins} of result.wallets) {
+        const a=members.get(id);
+        if(a) a.r.coins=coins;
+      }
       const cached=data.towns.find(w=>w.id===world.id);
-      if(cached) cached.farm=structuredClone(result.farm);
+      if(cached) Object.assign(cached,snapshot());
       if(open) {
         for(const message of result.notices) note(message);
         if(result.notices.length) {
@@ -204,8 +216,10 @@ window.createTownLife = function (context,world,player) {
   function remove(id) {
     const a=members.get(id);
     if(!a) return;
+    if(seated(id)) endCircle();
     if(atTable(id)) disband('有居民离开，小屋邀约已取消。');
     if(a.pending) call('cancelTown',world.id,id).catch(()=>{});
+    if(world.visit?.id===id) world.visit=null;
     members.delete(id);
     checkedPlotDay=0;
     for(const other of members.values()){
@@ -242,10 +256,34 @@ window.createTownLife = function (context,world,player) {
     r.needsAt+=steps*15;
     version++;
   }
+  async function participate(kind,title) {
+    if(suspended||farmBusy||gifting) throw new Error('请稍候再参加');
+    suspended=true;
+    try {
+      await save();
+      if(!open) return;
+      const result=await call('townActivity',world.id,kind,title);
+      applyInventory(result);
+      world.stamps=result.stamps;
+      world.visit=result.visit;
+      for(const guest of result.guests) {
+        const a=members.get(guest.id);
+        if(!a) continue;
+        Object.assign(a.r,guest);
+        speak(a,kind==='visit'?(result.entry.kind==='gift'?'这份礼物是特意给你准备的。':'见到你真好。'):'一起参加，果然更有意思！');
+        a.r.wait=time()+20;
+      }
+      world.events=[...world.events,result.entry].slice(-120);
+      version++;
+      const cached=data.towns.find(w=>w.id===world.id);
+      if(cached) Object.assign(cached,snapshot());
+      return result.entry.line;
+    } finally {suspended=false;}
+  }
   let gifting=false;
   async function give(a,itemId) {
     if(gifting || farmBusy || a?.pending) throw new Error('正在处理其他互动，请稍后再送');
-    if(!a || members.get(a.id)!==a || distance(hero,a)>6 || world.room) throw new Error('请先走到居民身边');
+    if(!a || members.get(a.id)!==a || distance(hero,a)>6 || !together(a)) throw new Error('请先走到居民身边');
     gifting=true;
     try {
       await save();
@@ -253,6 +291,7 @@ window.createTownLife = function (context,world,player) {
       const result=await call('giftTown',world.id,a.id,itemId,giftTask(a,itemId)?.key);
       applyInventory(result);
       bond(a,'player').score=result.score;
+      a.r.bag[itemId]=(a.r.bag[itemId]||0)+1;
       feel(a.r,8,-10);
       remember(a,result.memory);
       a.r.history=[...a.r.history,result.entry].slice(-48);
@@ -319,6 +358,7 @@ window.createTownLife = function (context,world,player) {
   }
   function move(a,p) {
     if(!p) return;
+    a.r.inside='';a.outing=null;
     const occupied=[hero,...members.values()].some(n=>{
       const goal=n.r?.destination||n.walker.cell;
       return n!==a && goal.x===p.x && goal.y===p.y;
@@ -398,7 +438,7 @@ window.createTownLife = function (context,world,player) {
     version++;
   }
   function canGather(a) {
-    return !onTask(a.id)&&!jobFor(a.id)&&!a.r.invitation&&!a.meeting&&focus!==a.id&&a.r.mood>=22;
+    return !seated(a.id)&&!routine.reserved(a)&&!onTask(a.id)&&!jobFor(a.id)&&!a.r.invitation&&!a.meeting&&focus!==a.id&&a.r.mood>=22;
   }
   function gather(host,room,line) {
     if(!room||world.gathering||world.room||time()<(world.nextGameAt||0)||!canGather(host)||farmBusy) return false;
@@ -480,7 +520,9 @@ window.createTownLife = function (context,world,player) {
     if(s.action==='move') {move(a,place(s.place));return;}
     if(s.action==='rest') {a.r.wait=time()+s.duration;return;}
     const b=actor(s.target);
-    if(!b||a===b||(b===hero && world.room)||distance(a,b)>6||jobFor(b.id)||atTable(b.id)||onTask(b.id)) return;
+    if(!b||a===b||seated(b.id)||(b===hero&&!together(a))||(a.r&&b.r&&a.r.inside!==b.r.inside)||distance(a,b)>6||jobFor(b.id)||atTable(b.id)||onTask(b.id)) return;
+    if(a.r&&b.r&&!map.allowsPeerStep(s)) return;
+    if(world.room&&(a===hero||b===hero)&&['invite','accept'].includes(s.action)) s={...s,action:'talk'};
     if(b===hero && s.action==='invite') a.r.invitation=s;
     if(b!==hero && b.pending && s.action==='invite') return;
     pauseActor(a);
@@ -512,7 +554,7 @@ window.createTownLife = function (context,world,player) {
       return;
     }
     a.pending=true; a.error='';
-    const task={a,event,depth,epoch:serial};
+    const task={a,event,depth,epoch:serial,group:event.kind==='group'?circle:null};
     if(event.from==='player') queue.unshift(task); else queue.push(task);
     version++;
     pump();
@@ -529,9 +571,10 @@ window.createTownLife = function (context,world,player) {
       });
     }
   }
-  async function decide({a,event,depth,epoch}) {
-    const current=()=>open&&epoch===serial&&members.get(a.id)===a;
+  async function decide({a,event,depth,epoch,group}) {
+    const current=()=>open&&epoch===serial&&members.get(a.id)===a&&(!group||group===circle);
     try {
+      if(!current()) return;
       if(!profile()) throw new Error('请在世界设置中选择可用模型');
       if(usage()>=world.limit) throw new Error('本世界近一小时的请求已达上限');
       await save();
@@ -541,12 +584,13 @@ window.createTownLife = function (context,world,player) {
       data.townUsage=(data.townUsage||[]).filter(v=>v.time>now()-3600000);
       data.townUsage.push({id:world.id,time:now()});
       const distanceTo=p=>Math.hypot(p.x-a.walker.cell.x,p.y-a.walker.cell.y);
-      const nearest=map.places.reduce((best,p)=>distanceTo(p)<distanceTo(best)?p:best);
+      const nearest=place(a.r.inside)||map.places.reduce((best,p)=>distanceTo(p)<distanceTo(best)?p:best);
       const talk=event.from==='player'&&event.kind==='talk'&&talkTask(a);
       const result=await call('townDecision',world.id,a.id,{...event,kind:event.kind||'自主规划',
         nearest:nearest.name,taskKey:talk?.key});
       if(!current()) return;
       remember(a,result.memory);
+      if(group) {broadcast(a,result.plan[0].line);return;}
       a.r.plan=result.plan;
       a.r.wait=0;
       a.next=now()+world.interval*1000;
@@ -556,12 +600,15 @@ window.createTownLife = function (context,world,player) {
       if(!current()) return;
       a.error=e.message;a.next=now()+world.interval*1000;
       if(event.from==='player') flash(a.role.name+' · '+a.error);
+      if(group) group.log.push({line:a.role.name+' 暂未回复 · '+a.error});
       version++;
+    } finally {
+      if(group&&group===circle) {group.speaker=null;group.delay=1.2;}
     }
   }
   function send(a,action,line,destination) {
     if(world.paused) throw new Error('请先继续游戏');
-    if(distance(a,hero)>6) throw new Error('请先走到居民身边');
+    if(!together(a)||distance(a,hero)>6) throw new Error('请先走到居民身边');
     if(a.pending) throw new Error('请等对方回复');
     if(!line.trim()) return;
     pauseActor(a);a.r.plan=[];a.r.invitation=null;
@@ -570,21 +617,126 @@ window.createTownLife = function (context,world,player) {
     else enqueue(a,record(hero,a,s));
     persist();
   }
+  // 围聊只在本次进屋期间保留座位。参加者听到的话各自入档，私聊记录不在桌上展示。
+  const canJoin=a=>!!a&&members.get(a.id)===a&&!a.pending&&!jobFor(a.id)&&!atTable(a.id)&&
+    !onTask(a.id)&&!a.r.invitation&&!routine.reserved(a)&&!a.meeting&&focus!==a.id;
+  function startCircle(ids) {
+    if(circle||!world.room||world.paused||farmBusy) throw new Error('请稍后再邀请');
+    if(!ids.length||ids.length>5||new Set(ids).size!==ids.length||!ids.every(id=>canJoin(members.get(id))))
+      throw new Error('请选择 1 至 5 位空闲居民');
+    const p=place(world.room.name);
+    circle={ids,place:p.name,log:[],lines:0,turns:[],speaker:null,delay:0,ready:false};
+    for(const id of ids) {
+      const a=members.get(id);
+      a.r.plan=[];a.outing=null;a.speech=null;
+      if(a.r.inside===p.name&&!a.walker.walking&&nearGoal(a.walker,p,4)) continue;
+      move(a,p);
+      if(a.r.destination&&Math.hypot(a.r.destination.x-p.x,a.r.destination.y-p.y)>4) {
+        a.walker.navigate(p);a.r.destination={x:p.x,y:p.y};
+      }
+    }
+    persist();
+  }
+  function endCircle() {
+    if(!circle) return;
+    const old=circle;
+    circle=null;
+    for(let i=queue.length-1;i>=0;i--) if(queue[i].group===old) {
+      queue[i].a.pending=false;queue.splice(i,1);
+    }
+    for(const id of old.ids) {
+      const a=members.get(id);
+      if(a?.pending) call('cancelTown',world.id,id).catch(()=>{});
+      if(a) {a.speech=null;pauseActor(a);}
+    }
+    version++;
+  }
+  function broadcast(a,line) {
+    const e={from:a.id,to:'',speaker:a.role.name,kind:'group',place:circle.place,line,at:time()};
+    for(const id of circle.ids) {
+      const r=members.get(id).r;
+      r.history=[...r.history,e].slice(-48);
+    }
+    world.events=[...world.events,e].slice(-120);
+    circle.log.push(e);
+    circle.lines++;
+    if(a.r) speak(a,line);
+    version++;persist();
+  }
+  function sendCircle(line) {
+    if(world.paused||!circle?.ready||circle.speaker||circle.turns.length||!line.trim()) return false;
+    circle.prompt=line.trim().slice(0,400);
+    broadcast(hero,circle.prompt);
+    circle.turns=[...circle.ids];
+    circle.delay=.35;
+    return true;
+  }
+  function advanceCircle(dt) {
+    if(!circle) return;
+    if(!circle.ready) {
+      if(!circle.ids.every(id=>members.get(id)?.r.inside===circle.place)) return;
+      circle.ready=true;
+      circle.log.push({line:'大家都到齐了，可以聊天或上菜了。'});
+      persist();
+    }
+    if(circle.speaker||!circle.turns.length||(circle.delay-=dt)>0) return;
+    const a=members.get(circle.turns.shift());
+    if(world.mode==='local') {
+      const taste={bakedApple:'苹果烤得好软，连果皮都甜了。',gardenSoup:'汤里有萝卜的清甜，再来一勺吧。',fishPlate:'这鱼皮煎得真脆！',honeyToast:'蜂蜜渗进面包里了，好香。',pumpkinPie:'派皮还热着，南瓜馅刚好。'};
+      const replies=/吃|菜|饭|饿|尝|好香|好喝|好甜|烤|味道/.test(circle.prompt)?
+        circle.dish?[taste[circle.dish],'慢点吃，还烫呢。','这道菜是怎么做的？下回教教我吧。','我去倒点茶，大家先吃。','最后一口留给掌勺的人吧。']:
+        ['我来摆盘吧，大家想先尝哪道？','我想尝尝炉烤苹果。','留个位置给我，我去拿勺子。','要不要煎条鱼？','我来倒茶。']:
+        /你好|嗨|大家好/.test(circle.prompt)?['来啦，给你留了个位子！','好久不见，今天过得怎么样？','正好，一起坐吧。','我刚从外面回来。','今天人真齐呀。']:
+        ['说来听听，我也有点好奇。','嗯，我在听呢。','那你们后来怎么打算的？','要不一会儿去广场走走？','窗边还有空位，坐近些吧。'];
+      broadcast(a,replies[circle.ids.indexOf(a.id)%replies.length]);
+      circle.delay=1.6;
+    } else {
+      circle.speaker=a;
+      enqueue(a,{kind:'group',from:'player',place:circle.place,line:circle.prompt,seats:circle.ids,tableLines:circle.lines});
+    }
+  }
+  async function dine(op,dish,fish) {
+    if(suspended||farmBusy||gifting||world.paused||circle?.speaker||circle?.turns.length) throw new Error('请在继续游戏、发言结束后操作');
+    if(op==='serve'&&!circle?.ready) throw new Error('请先邀请居民，等大家入座');
+    suspended=true;
+    try {
+      await save();
+      if(!open) return;
+      const result=await call('townDining',world.id,op,dish,{fish,ids:circle?.ids});
+      if(!open) return;
+      applyInventory(result);
+      for(const guest of result.guests) {
+        const a=members.get(guest.id);
+        Object.assign(a.r,guest);
+        a.r.history=[...a.r.history,result.entry].slice(-48);
+      }
+      if(op==='serve'&&circle) {
+        circle.dish=dish;
+        circle.log.push(result.entry);
+        circle.lines++;
+        speak(members.get(circle.ids[0]),'开动啦，趁热吃！');
+      }
+      world.events=[...world.events,result.entry].slice(-120);
+      version++;persist();
+      return result.entry.line;
+    } finally {suspended=false;}
+  }
   function localSchedule(a) {
     const hour=Math.floor(time()/60)%24;
     let goal;
     if(hour>=21||hour<6||a.r.mood<30) goal=place(a.r.home);
-    else if(a.r.socialNeed>=60) goal=place('喷泉广场');
+    else if(a.r.socialNeed>=60) goal=place(map.isRain(world.weather)?'青叶咖啡馆':'喷泉广场');
     else {
-      const spots=[0,1,2,4,5,6,9,10,11];
-      goal=map.places[spots[Math.floor(Math.random()*spots.length)]];
+      const spots=['喷泉广场','麦香面包坊','青叶咖啡馆','花间杂货铺','风谷农舍','钟楼书屋','东木桥','南岸湖畔','松林花园','琥珀酒馆'];
+      goal=place(spots[Math.floor(Math.random()*spots.length)]);
     }
     const going=Math.hypot(goal.x-a.walker.cell.x,goal.y-a.walker.cell.y)>2;
     if(going) move(a,goal);
     if(world.mode!=='auto' && !a.speech && now()>=(a.nextRemark||0)) {
       a.nextRemark=now()+60000+Math.random()*60000;
-      const remarks=hour>=21||hour<6?['夜深了，早点休息吧。','今晚真安静……']:
-        world.weather==='小雨'?['雨点打在屋檐上，还挺好听的。','出门忘带伞了……']:
+      const remarks=world.weather==='大雨'?['伞都快撑不住了！','路上积水了，小心脚下。']:
+        world.weather==='小雨'?['雨点打在屋檐上，还挺好听的。','踩到水洼了，鞋尖湿了一点。']:
+        hour>=21||hour<6?['夜深了，早点休息吧。','今晚真安静……']:
         world.weather==='薄雾'?['雾真大，慢点走。','等雾散了再去湖边吧。']:
         ['风吹过来，正好。','好像闻到面包的香味了。','今天的云真好看。'];
       if(going) remarks.push('去'+goal.name+'看看吧。');
@@ -618,6 +770,7 @@ window.createTownLife = function (context,world,player) {
     syncJobs();
     if(farmBusy) return;
     for(const a of members.values()) updateNeeds(a.r);
+    routine.tick();
     checkGathering();
     for(const a of members.values()) {
       const r=a.r;
@@ -643,9 +796,16 @@ window.createTownLife = function (context,world,player) {
         }
         continue;
       }
-      if(onTask(a.id)||atTable(a.id)||r.wait>time() || a.speech) continue;
+      if(onTask(a.id)||atTable(a.id)) continue;
+      if(seated(a.id)) {
+        if(nearGoal(a.walker,place(circle.place),4)) r.inside=circle.place;
+        continue;
+      }
+      if((!r.invitation||routine.reserved(a))&&routine.act(a)) continue;
+      if(r.wait>time() || a.speech) continue;
+      if(r.inside) {r.inside='';version++;}
       if(r.plan.length) {enact(a,r.plan.shift());version++;continue;}
-      const friend=[...members.values()].find(b=>b!==a&&!onTask(b.id)&&!atTable(b.id)&&!b.pending&&!jobFor(b.id)&&b.id!==focus&&!b.walker.walking&&
+      const friend=[...members.values()].find(b=>b!==a&&!b.r.inside&&!seated(b.id)&&!onTask(b.id)&&!atTable(b.id)&&!b.pending&&!jobFor(b.id)&&b.id!==focus&&!b.walker.walking&&
         distance(a,b)<4&&now()-b.lastMeet>60000);
       if(world.mode==='auto' && a.next<=now() && usage()<world.limit && profile()) {
         const encounter=friend && now()-a.lastMeet>60000;
@@ -657,14 +817,18 @@ window.createTownLife = function (context,world,player) {
       if(friend && now()-a.lastMeet>60000 && world.turns && world.mode!=='auto') {
         a.lastMeet=friend.lastMeet=now();
         const conflict=bond(a,friend.id).conflict;
-        enact(a,{action:conflict?'reconcile':'invite',target:friend.id,place:'南岸湖畔',
-          line:conflict?'上次是我太急了，我们和好吧。':'一起去湖边散散步吗？'});
+        const rain=map.isRain(world.weather);
+        enact(a,{action:conflict?'reconcile':'invite',target:friend.id,place:rain?'青叶咖啡馆':'南岸湖畔',
+          line:conflict?'上次是我太急了，我们和好吧。':rain?'一起去咖啡馆躲躲雨吗？':'一起去湖边散散步吗？'});
       } else localSchedule(a);
     }
+    routine.flush();
+    advanceCircle(dt);
     if(now()-lastSave>30000) persist();
   }
   return {
-    trackTask,talkTask,giftTask,fishTask:()=>localTask('fish'),rendezvous,cancelTrack,
+    get circle(){return circle;},seated,canJoin,startCircle,endCircle,sendCircle,dine,
+    routine,participate,together,trackTask,talkTask,giftTask,fishTask:()=>localTask('fish'),rendezvous,cancelTrack,
     get selectedTask(){return selectedTask;},
     get tracking(){return !!tracking;},get tasks(){return tasks;},
     get checking(){return checking;},get plotNotice(){return plotNotice;},refreshPlot:()=>checkPlot(true),
@@ -673,13 +837,14 @@ window.createTownLife = function (context,world,player) {
     get version(){return version;}, get busy(){return running.size+queue.length;},
     focus(a){focus=a?.id||'';if(a) {pauseActor(a);player.stop();}},
     distance:a=>distance(a,hero),
-    approach(a){pauseActor(a);a.meeting=true;player.navigate(freeNear(a.walker.cell,hero));},
+    approach(a){a.r.inside='';pauseActor(a);a.meeting=true;player.navigate(freeNear(a.walker.cell,hero));},
     configure(changes){
       stopJobs();
       plotNotice='';
       checkedPlotDay=0;
       cancelTrack();
       Object.assign(world,changes);
+      world.weather=map.weatherAt(world);
       const persona=data.personas?.find(p=>p.id===(world.personaId||data.activePersonaId));
       hero.role=persona||{name:'旅行者'};
       hero.look=window.townPixels.appearance(hero.role);

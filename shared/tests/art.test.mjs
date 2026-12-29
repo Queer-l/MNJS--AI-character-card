@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { createStoreWithStorage } from '../core/store.mjs';
 import { createWorkspace } from '../core/workspace.mjs';
 import { imageRequest } from '../../desktop/src/image-client.cjs';
@@ -11,16 +13,145 @@ function fixture(draw) {
   let disk = null;
   const open = () => createStoreWithStorage({read:()=>disk,write:v=>{disk=v}},
     {isEncryptionAvailable:()=>true,encrypt:v=>'sealed:'+v,decrypt:v=>v.slice(7)}, randomUUID);
-  const store = open(), api = {}, calls = [];
-  createWorkspace({store, notify:()=>{},readImageBytes:()=>new Uint8Array([1,2,3]),
+  const store = open(), api = {}, calls = [], events = [];
+  createWorkspace({store, notify:event=>events.push(event), readImageBytes:()=>new Uint8Array([1,2,3]),
+    modelRequest:()=>({result:Promise.resolve('两人走进了月光下的森林。')}),
     imageRequest:(request,timeout)=>{
       calls.push({request,timeout});
       return draw ? draw() : {result:Promise.resolve(image)};
     }
   }).register((name,fn)=>{api[name]=fn;});
   const profileId = api.saveArtProfile(config);
-  return {store,open,api,calls,profileId};
+  return {store,open,api,calls,profileId,events};
 }
+
+const done = () => new Promise(resolve => setImmediate(resolve));
+function sceneFixture(draw) {
+  const f = fixture(draw);
+  const { api, profileId } = f;
+  api.saveProfile({format:'chat', name:'对话', address:'https://chat.invalid', model:'chat', key:'key'});
+  api.activateProfile(api.load().profiles[0].id);
+  const role = api.saveRole({name:'向导', appearance:'银发', prompt:'不发送给绘图模型的设定'});
+  const id = api.newSession(role);
+  const configure = every => api.setSessionProfile(id, null, {}, every === null ? null : { profileId, every });
+  const send = async (text, target = id) => { api.send(target, text); await done(); };
+  const source = readFileSync(new URL('../web/art-ui.js', import.meta.url), 'utf8');
+  const document = { createElement:()=>({addEventListener(){}}), body:{append(){}}, addEventListener(){} };
+  const create = runInNewContext(source, {window:{}, document});
+  const ui = create({state:api.load, escape:String, url:key=>key});
+  return { ...f, role, id, configure, send, ui };
+}
+
+test('剧情背景按启用后的新增轮次绘制，保留插画、画廊和分支，手动画图不替换背景', async()=>{
+  const { api, store, open, id, role, configure, send, calls, ui, events } = sceneFixture();
+  const other = api.newSession(role);
+  await send('开启之前');
+  for (const value of [0, -1, 1.5, 1000, '']) assert.throws(()=>configure(value), /整数/);
+  assert.throws(()=>api.setSessionProfile(id,null,{}, {every:1,profileId:'missing'}), /绘图模型/);
+  configure('2');
+  await send('第一轮');
+  await send('另一段对话', other);
+  configure(2);
+  assert.equal(calls.length,0);
+  await send('去哪里？');
+  assert.equal(calls.length,1);
+  const prompt = calls[0].request.params.prompt;
+  assert.match(prompt,/银发[\s\S]*去哪里？[\s\S]*月光下的森林/);
+  assert.doesNotMatch(prompt,/不发送给绘图模型/);
+  const [item] = api.load().gallery;
+  assert.equal(item.kind,'story');
+  assert.deepEqual(item.target,{sessionId:id,index:5,variant:0});
+  assert.equal(events.find(e=>e.type==='story-art' && e.item)?.item.id,item.id);
+  const saved = open().getSession(id);
+  assert.deepEqual(ui.background(saved),image);
+  assert.match(ui.illustrations(saved,5),/查看剧情插画/);
+  assert.equal(ui.background(store.getSession(other)),undefined);
+  assert.equal(store.getRole(role).background,null);
+  const branch = api.branchSession(id,5);
+  assert.deepEqual(ui.background(store.getSession(branch)),image);
+  assert.equal(ui.background(store.getSession(api.branchSession(id,3))),undefined);
+  api.regenerate(id,5);
+  await done();
+  assert.equal(calls.length,1);
+  assert.equal(ui.background(store.getSession(id)),undefined);
+  api.selectReply(id,5,0);
+  const manual = await api.drawImage({prompt:'手动',target:item.target});
+  assert.equal(ui.background(store.getSession(id)),store.getArt(item.id).image);
+  assert.match(ui.illustrations(store.getSession(id),5),new RegExp(manual.id));
+  configure(null);
+  assert.equal(ui.background(store.getSession(id)),undefined);
+  assert.equal(store.getSession(id).illustrations.length,2);
+  api.artAction('delete',item.id);
+  assert.equal(ui.background(store.getSession(branch)),undefined);
+});
+
+test('剧情图异步排队，取消、绘图失败和关闭功能均不破坏正文或已有插画', async()=>{
+  const requests=[];
+  const {api,store,id,configure,send,calls,events,ui} = sceneFixture(()=>{
+    let finish, fail;
+    const result = new Promise((resolve,reject)=>{finish=resolve;fail=reject;});
+    requests.push({finish,fail});
+    return {result,cancel:()=>finish(image)};
+  });
+  configure(1);
+  const manual=api.drawImage({prompt:'手动'});
+  await send('第一轮');
+  await send('第二轮');
+  assert.equal(calls.length,1);
+  requests[0].finish(image);
+  await manual;
+  requests[1].finish(image);
+  await done();
+  assert.equal(calls.length,3);
+  requests[2].fail(new Error('绘图服务不可用'));
+  await done();
+  assert.match(events.find(e=>e.type==='story-art' && e.error).error,/不可用/);
+  assert.deepEqual(ui.background(store.getSession(id)),image);
+  await send('第三轮');
+  await send('第四轮');
+  configure(null);
+  api.cancelImage();
+  await done();
+  assert.equal(calls.length,4);
+  assert.equal(store.getSession(id).messages.length,8);
+  assert.equal(store.getSession(id).illustrations.length,1);
+  assert.equal(api.load().gallery.length,2);
+});
+
+test('后续剧情图成功才替换背景，删除最新作品回退到上一张，同角色的对话互不影响', async()=>{
+  const second = {key:'b'.repeat(64)+'.png'};
+  const images = [image, second];
+  const {api,id,role,configure,send,store,ui,profileId} = sceneFixture(()=>({result:Promise.resolve(images.shift())}));
+  const other = api.newSession(role);
+  api.setSessionProfile(other,null,{}, {profileId,every:1});
+  configure(1);
+  await send('进入树林');
+  await send('来到海边');
+  assert.deepEqual(ui.background(store.getSession(id)),second);
+  assert.equal(ui.background(store.getSession(other)),undefined);
+  api.artAction('delete',api.load().gallery[0].id);
+  assert.deepEqual(ui.background(store.getSession(id)),image);
+  const backup=store.exportBackupData();
+  api.removeArtProfile(profileId);
+  api.saveArtProfile({...config,name:'新设备绘图'});
+  store.importBackupData(backup,'replace');
+  assert.equal(store.getSession(id).storyBackground,undefined);
+  assert.match(ui.illustrations(store.getSession(id),1),/查看剧情插画/);
+});
+
+test('只有保留暂存回复才计轮，删除绘图配置不改用其他服务', async()=>{
+  const {api,store,id,configure,send,calls,profileId}=sceneFixture();
+  configure(1);
+  store.editSession(id,s=>{s.recovery={count:0,input:'出发',text:'抵达'};});
+  api.recoverReply(id,'keep');
+  await done();
+  assert.equal(calls.length,1);
+  api.saveArtProfile({...config,name:'另一套'});
+  api.removeArtProfile(profileId);
+  await send('继续');
+  assert.equal(calls.length,1);
+  assert.equal(store.getSession(id).storyBackground,undefined);
+});
 
 test('绘图配置独立加密，换地址须重新输入密钥，快照和备份不含密钥', async()=>{
   const {api,open,store,profileId,calls}=fixture();

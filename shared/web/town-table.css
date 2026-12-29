@@ -1,0 +1,97 @@
+/* 室内餐桌 */
+.town .town-table-tools {
+  position:absolute; z-index:2; right:16px; top:78px; display:flex; gap:5px;
+  padding:5px; border-color:#18332e;
+}
+.town:not(.indoors) .town-table-tools,.town.at-dinner :is(.town-table-tools,.town-status,.town-stick,.town-today,.town-leave),
+.town .town-circle[hidden] {display:none}
+.town .town-table-tools button,.town .town-circle button,.town .town-dining footer button {
+  background:#ffffff10; padding:5px 10px; gap:5px; white-space:nowrap; font-size:13px;
+}
+.town .town-table-tools svg,.town .town-circle svg,.town-dining footer svg { width:23px;height:23px }
+.town .town-table-tools button:first-child,.town .town-circle form button {
+  color:#17362f; background:#ffdf93; box-shadow:inset 0 -3px #dd9c50;
+}
+.town .town-dining { width:min(94%,538px); border-radius:15px; }
+.town-dining .town-body {padding-top:0}
+.town-dining .town-body p {color:#d0e3cc;font-size:13px}
+.town-dining article {
+  display:grid; grid-template-columns:58px 1fr auto; align-items:center; gap:12px;
+  background:#11352f; border:1px solid #72947677; border-radius:11px; padding:10px; margin-bottom:8px;
+}
+.town-dining article b {font-size:15px;color:#ffe298}
+.town-dining article small {display:inline-block;margin-left:5px}
+.td-plate {background:#f9e5b2;border-radius:12px;box-shadow:inset 0 -4px #dbaf72;display:grid;place-items:center;aspect-ratio:1}
+.td-plate svg {width:80%;height:80%}
+.td-needs {display:flex;gap:3px 9px;flex-wrap:wrap;margin-top:4px;color:#a9dfb4;font-size:12px}
+.td-needs span { display:inline-flex; align-items:center;gap:4px }
+.td-needs svg {width:18px;height:18px}
+.td-needs .missing {color:#ffb295}
+.town .td-needs select {width:auto;max-width:100%;padding:3px 6px}
+.town .town-dining footer {
+  display:flex;justify-content:space-between;align-items:center;background:#13332d;border-top:1px solid #7f996999;
+  position:static;padding:12px 16px;margin:0;min-height:40px;
+}
+.town .town-dining footer button.gold {background:#ffdc87;color:#153b32;}
+.town-dining [role=status] {font-size:13px;color:#ffdf97}
+.td-guests {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.town .td-guests button {display:grid; grid-template-columns:40px 1fr 18px; text-align:left; gap:6px; padding:9px; border:1px solid #83a48755; min-width:0; background:#153931}
+.td-guests b,.td-guests span {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.td-guests canvas {background:#74986a55;border-radius:7px}
+.td-guests i {width:16px;height:16px;line-height:16px;border:1px solid #8dae8c;border-radius:5px;text-align:center;font-style:normal}
+.town .td-guests button[aria-pressed=true] {border-color:#fdd582;background:#386246}
+.td-guests [aria-pressed=true] i {background:#ffdd87;color:#183931}
+.td-guests [aria-pressed=true] i::before {content:'✓'}
+.town :is(.town-circle,.town-dining) button:disabled { opacity:.5; cursor:default }
+.town.at-dinner {--chat-w:clamp(300px,31cqw,390px)}
+.town.at-dinner .town-scene {width:calc(100% - var(--chat-w))}
+.town .town-circle {
+  position:absolute;right:12px;top:78px;bottom:14px;width:calc(var(--chat-w) - 15px);z-index:4;
+  display:flex;flex-direction:column;gap:8px;padding:14px;align-items:stretch;box-sizing:border-box;
+}
+.town-circle header,.tc-bar,.town-circle form {display:flex;gap:6px;align-items:center}
+.town-circle header strong {font-size:16px;color:#ffe095}
+.town-circle header button,.tc-bar button:first-of-type {margin-left:auto}
+.town-circle .tc-seats {display:flex;gap:5px;flex-wrap:wrap}
+.tc-seats span {border-radius:6px;background:#132e28;color:#d2d9b3;padding:4px 7px;font-size:12px;white-space:nowrap;text-overflow:ellipsis;max-width:100%;overflow:hidden}
+.tc-seats span.here {background:#417358;color:#ffeebd}
+.tc-log {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;background:#102e28;border-radius:9px;padding:9px;overflow-wrap:anywhere;line-height:1.55}
+.tc-log div {padding:7px 9px;background:#285345;border-radius:8px;margin-bottom:6px}
+.tc-log b {display:block;font-size:12px;color:#f7d387}
+.tc-log .mine {background:#425f45;text-align:right}
+.tc-log .notice {font-size:12px;text-align:center;color:#ffdf99;background:none;padding:2px}
+.tc-bar small {color:#cee2be;font-size:11px}
+.town-circle form input {height:40px;min-width:0;flex:1;border:1px solid #89a176;border-radius:9px;color:#fff7d6;background:#112f2c;padding:0 9px;font-size:15px}
+.town-circle form input::placeholder {color:#b1c7b5}
+.town.at-dinner .town-time {margin-left:auto}
+.town.at-dinner .town-hud {right:16px}
+@container (max-width:770px) {
+  .town .town-table-tools {right:8px;gap:1px;padding:3px}
+  .town .town-table-tools button {padding:3px 6px;font-size:12px;gap:3px}
+  .town-table-tools svg {width:18px;height:18px}
+  .town.at-dinner {--chat-h:min(40%,335px)}
+  .town.at-dinner .town-scene {width:100%;height:calc(100% - var(--chat-h))}
+  .town .town-circle {left:7px;right:7px;bottom:6px;top:auto;height:var(--chat-h);width:auto;padding:10px;gap:5px;}
+  .town .town-circle header {position:absolute;right:9px;top:7px}
+  .town-circle header strong {display:none}
+  .tc-seats {min-height:30px;margin-right:60px;overflow:auto;max-height:56px}
+  .tc-seats span {align-self:center}
+  .town .town-circle button {min-height:32px;padding:4px 8px}
+}
+@media (max-width:760px) {
+  .town .town-table-tools {top:59px}
+}
+@container (max-width:450px) {
+  .town .town-table-tools button {flex-direction:column;min-width:46px}
+  .town .town-table-tools svg {width:21px;height:21px}
+  .town .town-dining article {grid-template-columns:40px 1fr auto;gap:7px;padding:8px}
+  .town .td-guests button {grid-template-columns:32px 1fr;gap:4px;padding:6px}
+  .td-guests canvas {width:32px;height:32px}
+  .td-guests i {display:none}
+  .td-guests [aria-pressed=true] b::before {content:'✓ ';color:#ffe293}
+}
+@media (max-height:510px) and (min-width:560px) {
+  .town.at-dinner .town-scene {width:calc(100% - 275px);height:100%}
+  .town.at-dinner .town-circle {top:60px;right:6px;left:auto;bottom:6px;width:272px;height:auto;padding:9px}
+  .town-circle .tc-seats {max-height:33px;overflow:auto}
+}

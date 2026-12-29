@@ -4,6 +4,7 @@
  * 导入支持标准 SKILL.md、纯文本 .md/.txt 以及 .json 格式。
  */
 export const BUILTIN_SKILL_DEFS = Object.freeze([
+  { id: 'builtin-character-skill', dir: 'character', name: '角色本色', version: 1 },
   { id: 'builtin-default-skill', dir: 'default', name: '言情文风', version: 2 },
   { id: 'builtin-scifi-skill', dir: 'scifi', name: '科幻文风', version: 1 },
   { id: 'builtin-realistic-skill', dir: 'realistic', name: '写实文风', version: 1 },

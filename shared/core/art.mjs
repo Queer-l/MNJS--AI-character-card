@@ -25,8 +25,19 @@ export function artTarget(session, index) {
   return { sessionId: session.id, index, variant: reply?.activeVariant ?? 0 };
 }
 
-export function registerArt(handle, { store, modelRequest, imageRequest, readImageBytes, saveArtFile }) {
+function scenePrompt(session, index) {
+  const role = session.character;
+  const context = session.messages.slice(Math.max(0, index - 4), index).map(m => m.text.slice(-400));
+  return [
+    '把当前剧情绘成一幅适合聊天背景的完整插画，突出环境、人物动作和光影，中央构图简洁，不出现文字、对话框或界面。',
+    [role?.name, role?.appearance].filter(Boolean).join('，'),
+    '前情（仅作背景）：', ...context, '当前画面：', session.messages[index].text.slice(-4500)
+  ].filter(Boolean).join('\n');
+}
+
+export function registerArt(handle, { store, modelRequest, imageRequest, readImageBytes, saveArtFile, notify }) {
   let job;
+  const queue = [];
   function cancel() {
     if (!job) return;
     job.cancelled = true;
@@ -45,6 +56,9 @@ export function registerArt(handle, { store, modelRequest, imageRequest, readIma
       else {
         next.artProfiles = next.artProfiles.filter(p => p.id !== id);
         if (next.activeArtId === id) next.activeArtId = next.artProfiles[0]?.id ?? null;
+        for (const session of next.sessions) {
+          if (session.storyBackground?.profileId === id) delete session.storyBackground;
+        }
       }
     }));
   }
@@ -60,7 +74,8 @@ export function registerArt(handle, { store, modelRequest, imageRequest, readIma
   });
 
   handle('cancelImage', cancel);
-  handle('drawImage', async input => {
+  handle('drawImage', input => draw(input, false));
+  async function draw(input, autoBackground) {
     if (job) throw new Error('已有图片正在生成');
     if (!imageRequest) throw new Error('当前平台未接入绘图服务');
     const config = store.artProfile(input.profileId);
@@ -95,15 +110,48 @@ export function registerArt(handle, { store, modelRequest, imageRequest, readIma
       if (current.cancelled) throw new Error('已取消绘图');
       if (!/^[a-f0-9]{64}\.(png|jpg)$/.test(image?.key)) throw new Error('未得到有效图片');
       const item = { id: store.newId(), image, prompt, style, size, quality, model: config.model,
-        usedReference: !!reference, kind, roleId: role?.id, roleName: role?.name, createdAt: Date.now(), target };
+        usedReference: !!reference, kind, roleId: role?.id, roleName: role?.name, createdAt: Date.now(), target,
+        ...(autoBackground && { autoBackground: true }) };
       store.update(next => {
         next.gallery.unshift(item);
         const session = target && next.sessions.find(s => s.id === target.sessionId);
         if (session) (session.illustrations ??= []).push({ index: target.index, variant: target.variant, id: item.id });
       });
       return item;
-    } finally { job = null; }
-  });
+    } finally {
+      job = null;
+      if (!autoBackground) drawQueuedScenes();
+    }
+  }
+
+  // 手动绘图和剧情背景共用一个请求槽。只排队消息定位信息，轮到时再核对配置和候选。
+  function afterReply(session) {
+    const scene = session.storyBackground;
+    if (!scene) return;
+    const rounds = session.messages.length / 2 - scene.from;
+    if (rounds <= 0 || rounds % scene.every) return;
+    queue.push({ ...scene, target: artTarget(session, session.messages.length - 1) });
+    drawQueuedScenes();
+  }
+
+  async function drawQueuedScenes() {
+    while (!job && queue.length) {
+      const { profileId, every, from, target } = queue.shift();
+      const { sessionId: id, index, variant } = target;
+      let session;
+      try { session = store.getSession(id); } catch { continue; }
+      const scene = session.storyBackground;
+      if (!scene || scene.profileId !== profileId || scene.every !== every || scene.from !== from ||
+          (session.messages[index]?.activeVariant ?? 0) !== variant) continue;
+      notify({ type: 'story-art', target, pending: true });
+      try {
+        const item = await draw({ profileId, target, prompt: scenePrompt(session, index) }, true);
+        notify({ type: 'story-art', target, item });
+      } catch (error) {
+        notify({ type: 'story-art', target, error: error.message });
+      }
+    }
+  }
 
   handle('artAction', (action, id, roleId, sheet) => {
     if (action === 'applyPixel' || action === 'downloadPixel') {
@@ -145,5 +193,5 @@ export function registerArt(handle, { store, modelRequest, imageRequest, readIma
       } else throw new Error('未知画廊操作');
     });
   });
-  return { cancel, busy: () => !!job };
+  return { afterReply, close() { queue.length = 0; cancel(); }, busy: () => !!job };
 }

@@ -92,11 +92,20 @@
         places.some(p => Math.hypot(p.x-x,p.y-y) < 3))) continue;
     add('tree',x,y,0,1,{ variant: Math.floor(random()*5) });
   }
+  // 林带生成完再占用酒馆地块，保留旧存档中其他树木的位置。
+  for(let i=objects.length-1;i>=0;i--) {
+    const o=objects[i];
+    if(o.type==='tree'&&Math.abs(o.x-39)<=3&&o.y>=7&&o.y<=10) objects.splice(i,1);
+  }
+  houses.push([39,10,'琥珀酒馆','tavern']);
+  add('house',39,10,3,4,{name:'琥珀酒馆',style:'tavern'});
+  for(let x=38;x<=40;x++) tiles[index(x,11)]='path';
   objects.sort((a,b) => a.y - b.y);
   // 复用已有的岸边空地，不改变旧世界按种子生成的林带。
   places.push({x:10,y:36,name:'西林塘'});
   const farmGate={x:19,y:10,name:'风谷农场'};
   places.push(farmGate);
+  places.push({x:39,y:11,name:'琥珀酒馆'});
   function nearFarm({x,y}) {
     return clear(x,y) && directions.some(([dx,dy])=>tile(x+dx,y+dy)==='crops');
   }
@@ -173,7 +182,77 @@
       navigate, advance, stop() { path = []; }
     };
   }
-  const api = { width, height, spawn, places, tile, objects, clear, canStep, route, createWalker, fishingSpot, farmGate, nearFarm, gameHouses, gameAt };
+  const doors=places.filter(p=>houses.some(h=>h[2]===p.name));
+  const buildingAt=({x,y})=>doors.find(d=>Math.hypot(x-d.x,y-d.y)<=1.5);
+  // 客户端与存档端共用活动时段、地点和奖励。同一时段只结算一次。
+  const festivals=[
+    ['花车早市','喷泉广场','把野花扎成一束，挂上彩带。','扎花束','flowers','花车旁飘着青草香。'],
+    ['面包出炉','麦香面包坊','给刚烤好的面包刷上蜂蜜。','刷蜂蜜','bread','趁热掰开，还有热气！'],
+    ['林间寻蜜','松林花园','跟着花丛间的小蜜蜂寻找野花蜜。','寻找蜂巢','honey','听，花丛里嗡嗡的。'],
+    ['湖畔野餐','南岸湖畔','在树荫下铺开野餐布，分一份点心。','摆好餐篮','cookie','这块树荫留给你了。'],
+    ['手冲时光','青叶咖啡馆','替邻桌冲一壶咖啡，换一碟饼干。','手冲咖啡','cookie','这杯有烤杏仁的香味。'],
+    ['果园丰收','风谷农舍','帮忙分拣一筐苹果，挑个最红的带走。','分拣苹果','apple','今年的苹果特别甜。'],
+    ['星灯之夜','喷泉广场','把愿望藏进灯里，和大家一起点亮广场。','点一盏灯','cookie','水面上也有星星。'],
+    ['壁炉读书会','钟楼书屋','选一段旅行故事，和大家分享。','朗读一段','book','下一页换你来读吧。'],
+    ['湖畔流星雨','南岸湖畔','在流星划过湖面时许个愿。','许愿','gem','快看湖对岸的天空！']
+  ].map(([title,place,story,verb,reward,line],index)=>({title,place,story,verb,reward,line,index}));
+  const services={
+    麦香面包坊:['揉面烘焙','bread'],青叶咖啡馆:['烤星糖饼干','cookie'],
+    风谷农舍:['整理果篮','apple'],河畔民居:['编一束花','flowers']
+  };
+  const climates=['自动','晴','小雨','大雨','薄雾'];
+  const isRain=weather=>weather==='小雨'||weather==='大雨';
+  // 午夜、清晨、午后、傍晚。由游戏时间推算，读档和睡醒后无需重新抽取。
+  const forecast=[
+    ['薄雾','晴','小雨','晴'],
+    ['小雨','大雨','小雨','薄雾'],
+    ['薄雾','晴','晴','晴'],
+    ['晴','薄雾','晴','小雨'],
+    ['大雨','小雨','晴','晴'],
+    ['晴','晴','大雨','小雨'],
+    ['小雨','薄雾','晴','晴']
+  ];
+  function weatherAt(w,minutes=w.minutes) {
+    if(w.climate!=='自动'&&climates.includes(w.climate)) return w.climate;
+    return forecast[Math.floor(minutes/1440)%forecast.length][Math.floor(minutes/360)%4];
+  }
+  function calendar(w,featured) {
+    const day=Math.floor(w.minutes/1440), minute=w.minutes%1440;
+    return [7,12,18].map((start,slot)=>{
+      const end=[12,18,23][slot];
+      const special=festivals.find(f=>f.title===featured&&Math.floor(f.index/3)===slot);
+      const rainy=isRain(weatherAt(w,day*1440+start*60));
+      const index=rainy?[1,4,7][slot]:slot*3+(day+slot*2)%3;
+      const event=special||festivals[index];
+      return {...event,start,end,key:day+'-'+slot,active:minute>=start*60&&minute<end*60,
+        ended:minute>=end*60,indoor:doors.some(p=>p.name===event.place)};
+    });
+  }
+  const ambitions=[
+    ['花艺','松林花园','flowers','采花'],['烘焙','麦香面包坊','cookie','帮厨'],
+    ['写作','钟楼书屋','book','整理书架'],['园艺','风谷农舍','apple','摘苹果']
+  ].map(([name,place,item,job])=>({name,place,item,job}));
+  function ambition(r,minutes,preferred) {
+    const week=Math.floor(minutes/10080);
+    const seed=Array.from(r.id).reduce((s,c)=>(s*31+c.codePointAt(0))>>>0,0);
+    return ambitions.find(a=>a.name===preferred)||ambitions[(seed+week)%ambitions.length];
+  }
+  // 同一世界当日重进时，小猫出现的时间和位置保持一致。
+  function stray(w) {
+    const day=Math.floor(w.minutes/1440);
+    const seed=Array.from(w.id).reduce((s,c)=>(s*31+c.codePointAt(0))>>>0,day+1);
+    const start=9+seed%7;
+    if(day%3===1||w.minutes%1440<start*60||w.minutes%1440>=(start+3)*60||w.stamps?.includes(day+'-cat')) return;
+    const [x,y,name]=[[25,22,'广场西侧'],[34,22,'广场东侧'],[29,29,'广场南路'],[55,25,'松林小径'],[15,22,'面包坊西边']][(seed>>>4)%5];
+    return {x,y,name,end:start+3};
+  }
+  // 模型返回和存档里尚未执行的计划都走同一条居民间社交规则。
+  function allowsPeerStep({action,place,line}) {
+    if(!['talk','invite','accept','decline','argue','reconcile'].includes(action)) return false;
+    if(['invite','accept'].includes(action)&&['我的小屋','河畔民居'].includes(place)) return false;
+    return !/恋人|情侣|爱人|结婚|我爱你|谈恋爱|表白|男朋友|女朋友|约会|来我家|去你家|到你家|去你那儿做客|拜访你|给你送|送给你|送你(?!回|到|去|上|下|一程)|给你的礼物|这份礼物给你/.test(line);
+  }
+  const api = { climates,isRain,weatherAt,allowsPeerStep,stray,doors,buildingAt,calendar,festivals,services,ambitions,ambition,width, height, spawn, places, tile, objects, clear, canStep, route, createWalker, fishingSpot, farmGate, nearFarm, gameHouses, gameAt };
   if (typeof module !== 'undefined') module.exports = api;
   else window.townMap = api;
 })();

@@ -51,7 +51,8 @@ export function registerTable(handle, { store, townMap }, type, { publicGame, st
   handle('play' + type, (...args) => advance(null, ...args));
   handle('town' + type, (worldId, action, ...args) => {
     const world = store.snapshot().towns.find(w => w.id === worldId);
-    if (!world || world.room || townMap?.gameAt(world.player)?.type !== type) throw new Error('请先前往对应的游戏小屋');
+    const house=world&&townMap?.gameAt(world.player);
+    if (house?.type!==type || (world.room && world.room.name!==house.door.name)) throw new Error('请先前往对应的游戏小屋');
     if (action === 'load') return publicGame(read(worldId));
     if (action === 'start') {
       const ids = args[0];

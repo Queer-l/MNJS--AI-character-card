@@ -9,7 +9,7 @@ window.createTownShop = function (context,navigate) {
   const fmt=n=>n.toLocaleString('zh-CN');
   const market=window.createTownMarket(context,dialog);
   const categories={buy:'杂货',seed:'种子',crop:'作物',gift:'礼物',sell:'售卖'};
-  const typeOf=i=>i.habitat?i.rarity+'鱼获 · '+i.habitat:i.affinity?'好感礼物 · 好感 +'+i.affinity:
+  const typeOf=i=>i.category==='dish'?'料理 · 室内聚餐时可上菜':i.habitat?i.rarity+'鱼获 · '+i.habitat:i.affinity?'好感礼物 · 好感 +'+i.affinity:
     i.category?categories[i.category]+' · 风谷农场':'杂货 · 花间杂货铺';
   let mode,selected,quantity,busy=false,category='';
   const packSlots=Math.ceil(shop.items.length/6)*6;
@@ -19,6 +19,11 @@ window.createTownShop = function (context,navigate) {
   const palette={x:'492d34',b:'8d4731',c:'c87637',o:'f3a23d',y:'ffdb76',w:'fff5cb',
     r:'df4041',p:'ff8775',d:'a42639',g:'3c7454',l:'8dca55',s:'99f5ed',a:'42c0df',u:'3670b9',v:'453f89'};
   const tiles={
+    bakedApple:['.........xx','.......xxlgx','.......xgxx','....xxxgxxx','...xppyrrrdx','..xpwyoorrddx','..xpyooyyrddx','..xryoooyrddx','...xdrrrrddx','..xxxddddxxx','xwwwwxxxxwwwwwx','xsssswwwwwssssx','.xuuusssssuuux','..xxxxxxxxxxx'],
+    honeyToast:['','......xxxx','...xxxyywwxx','..xywwyyyyyox','.xyyyyooyoyox','xcoooooyyyocxx','xbooyyoyyycxox','xbooyyyocccxyx','xccooyoocxoyox','xwxcocccxyyocxw','xwwxxxxxxcccxwsx','.xsswwwwwwwwssx','..xuuusssssuux','...xxxxxxxxxx'],
+    gardenSoup:['....w...w','.....w.w','....w...w...xx','...........xux','....xxxxxxxux','..xxryolryyuxx','.xyoorygoyoryox','xwooylolrooyoywx','xwwwwwwwwwwwwwwx','.xssssssssssssx','.xwwssssssssuux','..xswwssssuuux','...xssssuuuux','....xxxxxxxx','.....xwwwwx'],
+    pumpkinPie:['','......xxxx','....xxyyyoxx','..xxyyocoyyoxx','.xyyocowyocoyox','xyoocowyocoyoycx','xcocowyocoyoyccx','xcoyoyocoyoyccbx','xbcyyoyoyoccbbbx','xbbcccccccbbbcbx','xwbbccbbbbbccxwx','.xwwxxxxxxxxwwx','..xssssssssssx','...xxxxxxxxxx'],
+    fishPlate:['','...........xxx','........xxxyoyx','..xxxxxxxxoyyyx','.xcoycycocxxxgx','xoyxcoycoycxggx','xoycoycoyoccyyx','.xcoycoycccxyyx','xwxxxxxxxxxwwwwx','xwwwwwwwwwwwwwsx','.xssssssssssuux','..xxxxxxxxxxxx'],
     // 大世界工具栏与背包共用 16 像素网格和描边色。
     invite:[
       '...........xxx','..........xwlx','..........xllx','..xxxxxxxxxllxxx',
@@ -130,6 +135,20 @@ window.createTownShop = function (context,navigate) {
   }
   const icon=key=>'<svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">'+pixels(key)+'</svg>';
   const icons=Object.fromEntries(Object.keys(tiles).map(key=>[key,icon(key)]));
+  // 餐桌与背包共用菜品像素，避免每帧重新绘制每个色块。
+  const plates={};
+  function plate(key) {
+    if(!plates[key]) {
+      const canvas=document.createElement('canvas');
+      canvas.width=canvas.height=16;
+      const ctx=canvas.getContext('2d');
+      tiles[key].forEach((row,y)=>[...row].forEach((ink,x)=>{
+        if(palette[ink]) {ctx.fillStyle='#'+palette[ink];ctx.fillRect(x,y,1,1);}
+      }));
+      plates[key]=canvas;
+    }
+    return plates[key];
+  }
   for(const c of shop.farmRules.crops) {
     icons[c.seed]='<svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">'+
       '<path fill="#573336" d="M2 0h12v16H2z"/><path fill="#d79954" d="M3 1h10v14H3z"/>'+
@@ -388,7 +407,7 @@ window.createTownShop = function (context,navigate) {
     }
   });
 
-  return {near,show,close,showBackpack,icons,tick:market.tick,
+  return {near,show,close,showBackpack,icons,plate,tick:market.tick,
     get live(){return dialog.open&&mode==='market'&&!market.busy;},
     get open(){return dialog.open||backpack.open;}};
 };

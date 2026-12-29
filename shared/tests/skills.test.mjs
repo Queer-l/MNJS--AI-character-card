@@ -17,20 +17,24 @@ function setup(initial = { general: {}, profiles: [], activeId: null, sessions: 
   return { store, open, api, general: () => api.load().general };
 }
 
-test('新工作区默认启用内置 Skill「言情文风」，并附带科幻、写实、恐怖等内置文风', () => {
+const builtinNames = ['角色本色', '言情文风', '科幻文风', '写实文风', '恐怖文风', '悬疑文风', '古风文风'];
+
+test('新工作区默认启用角色本色，原言情文风可独立选择', () => {
   const { api, general } = setup();
   const presets = general().promptPresets;
   assert.equal(presets.length, BUILTIN_SKILLS.length);
-  assert.deepEqual(presets.map(p => p.name), ['言情文风', '科幻文风', '写实文风', '恐怖文风', '悬疑文风', '古风文风']);
+  assert.deepEqual(presets.map(p => p.name), builtinNames);
   assert.ok(presets.every(p => p.builtin && p.description === '' && p.text.length > 200));
   const [builtin] = presets;
   assert.equal(builtin.id, BUILTIN_DEFAULT_SKILL_ID);
   assert.equal(general().prompt, BUILTIN_DEFAULT_SKILL.text);
-  assert.match(builtin.text, /言情/);
+  assert.match(builtin.text, /角色设定/);
+  assert.doesNotMatch(builtin.text, /言情|暧昧/);
+  assert.match(presets[1].text, /言情/);
   for (const preset of presets) assert.throws(() => api.deletePromptPreset(preset.id), /内置 Skill 不可删除/);
-  const id = api.savePromptPreset({ id: builtin.id, name: '言情文风', text: '改写后的默认文风' });
+  const id = api.savePromptPreset({ id: builtin.id, name: builtin.name, text: '改写后的默认文风' });
   assert.equal(id, BUILTIN_DEFAULT_SKILL_ID);
-  assert.equal(general().promptPresets[0].name, '言情文风');
+  assert.equal(general().promptPresets[0].name, '角色本色');
   assert.equal(general().prompt, '改写后的默认文风');
 });
 
@@ -86,7 +90,7 @@ test('导入 Skill 自动启用，重复正文复用已有项，重名追加序�
   assert.equal(general().prompt, BUILTIN_DEFAULT_SKILL.text);
 
   const names = general().promptPresets.map(p => p.name);
-  assert.deepEqual(names, ['言情文风', '科幻文风', '写实文风', '恐怖文风', '悬疑文风', '古风文风', '古风', '古风 (2)']);
+  assert.deepEqual(names, [...builtinNames, '古风', '古风 (2)']);
 });
 
 test('内置 Skill 更新版本后旧正文自动迁移，同版本保留用户编辑', () => {
@@ -94,20 +98,21 @@ test('内置 Skill 更新版本后旧正文自动迁移，同版本保留用户�
   const legacy = setup({
     general: {
       prompt: oldText, defaultSkillInitialized: true,
-      promptPresets: [{ id: BUILTIN_DEFAULT_SKILL_ID, name: '默认', builtin: true, text: oldText }]
+      promptPresets: [{ id: 'builtin-default-skill', name: '默认', builtin: true, text: oldText }]
     },
     profiles: [], activeId: null, sessions: []
   });
-  const [updated] = legacy.general().promptPresets;
-  assert.equal(updated.text, BUILTIN_DEFAULT_SKILL.text);
+  const updated = legacy.general().promptPresets.find(p => p.id === 'builtin-default-skill');
+  assert.equal(updated.name, '言情文风');
+  assert.equal(updated.text, BUILTIN_SKILLS.find(p => p.id === updated.id).text);
   assert.doesNotMatch(updated.text, /成人尺度|情欲张力|身体反应/);
   assert.equal(updated.builtinVersion, 2);
-  assert.equal(legacy.general().prompt, BUILTIN_DEFAULT_SKILL.text);
+  assert.equal(legacy.general().prompt, updated.text);
   assert.equal(legacy.general().promptPresets.length, BUILTIN_SKILLS.length);
 
-  legacy.api.savePromptPreset({ id: BUILTIN_DEFAULT_SKILL_ID, name: updated.name, text: '用户自定义改写' });
+  legacy.api.savePromptPreset({ id: updated.id, name: updated.name, text: '用户自定义改写' });
   const reopened = legacy.open().snapshot().general;
-  assert.equal(reopened.promptPresets[0].text, '用户自定义改写');
+  assert.equal(reopened.promptPresets.find(p=>p.id===updated.id).text, '用户自定义改写');
   assert.equal(reopened.prompt, '用户自定义改写');
 });
 
@@ -120,6 +125,6 @@ test('旧备份导入后保留用户提示词并补齐内置默认 Skill', () =>
   const { store, general } = setup();
   store.importBackupData(legacy, 'replace');
   assert.equal(general().prompt, '旧版用户提示词');
-  assert.deepEqual(general().promptPresets.map(p => p.name), ['言情文风', '科幻文风', '写实文风', '恐怖文风', '悬疑文风', '古风文风', '旧套']);
+  assert.deepEqual(general().promptPresets.map(p => p.name), [...builtinNames, '旧套']);
   assert.equal(general().promptPresets[0].builtin, true);
 });

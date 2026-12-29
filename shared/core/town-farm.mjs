@@ -92,7 +92,8 @@ function advance(w,roles,idle,fish,notices) {
   const now=Math.floor(w.minutes),jobs=w.farm.jobs;
   for(const j of jobs) {
     if(j.state!=='working') continue;
-    if(!w.residents.some(r=>r.id===j.worker)) {
+    const worker=w.residents.find(r=>r.id===j.worker);
+    if(!worker) {
       refund(w,j);
       taskEvent(w,j,'终止',j.name+' 离开，委托结束。');
       notices.push(j.name+' 已离开，未执行的工钱和剩余种子已退回。');
@@ -100,6 +101,7 @@ function advance(w,roles,idle,fish,notices) {
     }
     while(j.done<j.days && j.start+(j.done+1)*day<=now) {
       j.done++;
+      worker.coins=Math.min(100000,(worker.coins??12)+config.rates[j.kind]);
       if(j.kind==='plant') {
         const at=j.start+j.done*day;
         for(const i of j.cells) if(harvest(w,i,at)) j.amount++;
@@ -205,6 +207,7 @@ export function registerFarm(handle,store,fish,townMap) {
     const plan=next.townPlots?.find(p=>p.worldId===worldId);
     const gained=Object.keys(w.inventory).filter(id=>w.inventory[id]>(before[id]||0));
     if(gained.length) finishTask(w,plan,townMap,'collect',{gained});
-    return structuredClone({farm,inventory:w.inventory,playerMoney:w.playerMoney,message,notices,tasks:taskBoard(w,plan)});
+    const wallets=w.residents.map(({id,coins})=>({id,coins}));
+    return structuredClone({farm,wallets,inventory:w.inventory,playerMoney:w.playerMoney,message,notices,tasks:taskBoard(w,plan)});
   }));
 }

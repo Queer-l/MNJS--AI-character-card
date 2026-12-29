@@ -4,7 +4,7 @@ const dayLength=1440;
 const dayOf=at=>Math.floor(at/dayLength)+1;
 const text=(s,n)=>typeof s==='string'?s.trim().slice(0,n):'';
 const list=v=>Array.isArray(v)?v:[];
-const kinds=['入住','离开','天气','交谈','结伴','争执','和好','开垦','播种','成熟','收获','垂钓','交易','发布','接单','撤回','交付','完成','终止'];
+const kinds=['活动','入住','离开','天气','交谈','结伴','争执','和好','开垦','播种','成熟','收获','垂钓','交易','发布','接单','撤回','交付','完成','终止'];
 const routine=new Set(['交谈','交易','垂钓','播种','收获']);
 const highlights=new Set(['入住','离开','结伴','争执','和好','完成','终止']);
 const limit=120;

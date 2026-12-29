@@ -47,6 +47,72 @@ test('防重复聚焦助手，识别首尾、布局、问句和动作；轻度�
   assert.deepEqual(repetitionHints([{role:'assistant',text:'【好感度：20】'},{role:'assistant',text:'【好感度：20】'}]),[]);
 });
 
+test('剧情防重复按近几轮的行为识别不同措辞，已换场或关闭时不作提示',()=>{
+  const rows = (...texts)=>texts.map(text=>({role:'assistant',text}));
+  const wait = rows('她在门前等着你的回答。','他在窗边静候答复。');
+  assert.match(repetitionHints(wait).join(' '),/等待答复/);
+  assert.doesNotMatch(repetitionHints(wait,{variety:'light'}).join(' '),/等待答复/);
+  assert.doesNotMatch(repetitionHints([...wait,...rows('列车已经开走了。')]).join(' '),/等待答复/);
+  const trip = rows('他收拾好行李。','她正在打点行囊。');
+  assert.match(repetitionHints(trip).join(' '),/准备出发/);
+  assert.deepEqual(repetitionHints(trip,{variety:'off'}),[]);
+  assert.match(repetitionHints(rows('明天要不要一起去喝茶？','周五愿意跟我逛书店吗？')).join(' '),/重复邀约/);
+  assert.match(repetitionHints(rows('你确定吗？','真的要走？')).join(' '),/反复确认/);
+});
+
+test('日常短句与小说区分，篇幅提示仅随当前输入发送，定向改写及手动长度优先',async()=>{
+  const {api,send,calls,store,id}=fixture({style:'daily'});
+  await send('晚安');
+  await send('今天好累');
+  await send('场景描写：桥上的人群');
+  assert.match(calls[0].system,/角色设定：测试\n角色私有设定/);
+  assert.match(calls[0].system,/优先于文风/);
+  assert.match(calls[0].system,/简短对白/);
+  assert.match(calls[0].system,/避免反问/);
+  assert.equal(calls[0].system,calls[2].system);
+  assert.match(calls[0].messages.at(-1).text,/本轮简短接话/);
+  assert.match(calls[1].messages.at(-1).text,/回应对方的感受/);
+  assert.match(calls[2].messages.at(-1).text,/展开关键变化/);
+  assert.equal(calls[1].messages[0].text,'晚安');
+  assert.equal(store.getSession(id).messages[0].text,'晚安');
+  api.regenerate(id,5,'晚安',{mode:'detail'});await tick();
+  assert.doesNotMatch(calls[3].messages.at(-1).text,/本轮简短接话/);
+  api.setSessionProfile(id,null,{style:'novel',inner:'high',scenery:'low'});
+  await send('晚安');
+  assert.match(calls[4].system,/沿用当前视角/);
+  assert.match(calls[4].system,/心理描写采用「丰富」/);
+  assert.doesNotMatch(calls[4].messages.at(-1).text,/本轮简短接话/);
+  api.setSessionProfile(id,null,{lengthMode:'manual',minReply:5});
+  await send('晚安');
+  assert.doesNotMatch(calls[5].system,/只写一句/);
+  assert.doesNotMatch(calls[5].messages.at(-1).text,/本轮简短接话/);
+});
+
+test('角色主动性和代写权限独立生效，覆盖、分支与恢复模型默认值互不干扰',async()=>{
+  const {api,id,open,calls,send}=fixture({pace:'slow',agency:'minor',style:'fast'});
+  await send();
+  assert.match(calls[0].system,/放慢节奏/);
+  assert.match(calls[0].system,/仅可补足/);
+  api.setSessionProfile(id,null,{pace:'fast',agency:'on'});
+  await send();
+  assert.match(calls[1].system,/主动带动剧情/);
+  assert.match(calls[1].system,/不要替用户说话/);
+  const branch = api.branchSession(id,3);
+  api.setSessionProfile(id,null,{pace:'wait',agency:'coauthor'});
+  await send();
+  assert.match(calls[2].system,/只回应当前话题/);
+  assert.match(calls[2].system,/简短对白.*必须留给用户/);
+  assert.doesNotMatch(calls[2].system,/尽快推进|主动带动剧情/);
+  assert.deepEqual(open().getSession(branch).chatOptions,{pace:'fast',agency:'on'});
+  api.setSessionProfile(id,null,{pace:'',agency:''});
+  await send();
+  assert.equal(calls[3].system,calls[0].system);
+  assert.match(narrativePrompt([],{},true),/不要替用户说话/);
+  assert.doesNotMatch(narrativePrompt([],{agency:'off'},true),/不要替用户说话/);
+  assert.throws(()=>readChatOptions({agency:'invalid'}));
+  assert.throws(()=>readChatOptions({pace:'invalid'}));
+});
+
 test('普通发送不会多发请求，防重复提示只随本轮发送，不写入会话',async()=>{
   const {send,calls,store,id}=fixture();
   await send();await send();await send();

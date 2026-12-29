@@ -5,12 +5,13 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const actions = [
-  'saveTown', 'townPublicContext', 'tradeTown', 'townMarket', 'giftTown', 'castTown', 'reelTown', 'townFarm', 'deleteTown', 'townDecision', 'townPlot', 'cancelTown',
+  'saveTown', 'townActivity', 'townDining', 'townPublicContext', 'tradeTown', 'townMarket', 'giftTown', 'castTown', 'reelTown', 'townFarm', 'deleteTown', 'townDecision', 'townPlot', 'cancelTown',
   'saveArtProfile', 'useArtProfile', 'removeArtProfile', 'drawImage', 'cancelImage', 'artAction', 'improveArtPrompt',
   'load', 'endpoint', 'saveProfile', 'activateProfile', 'deleteProfile', 'testProfile',
   'exportNovel', 'openNovel', 'syncNovel', 'saveNovelProgress', 'renameNovelChapter', 'downloadNovel', 'editNovel', 'deleteNovel', 'polishNovelChapter',
   'saveGeneral', 'saveAppTheme', 'saveWelcomeState', 'saveReaderSettings', 'savePersona', 'deletePersona', 'activatePersona',
   'savePromptPreset', 'importSkill', 'activatePromptPreset', 'deletePromptPreset', 'setSessionPrompt',
+  'saveCssPreset', 'activateCssPreset', 'deleteCssPreset',
   'exportBackup', 'importBackup', 'cleanupImages', 'exportRolePng', 'importRoleCard', 'ttsSpeak',
   'saveContext', 'summarizeNow', 'drawRole', 'completeRole', 'repairRole', 'saveRole', 'deleteRole',
   'newSession', 'openSession', 'deleteSession', 'branchSession', 'draft', 'recoverReply', 'send', 'regenerate', 'selectReply', 'stop',

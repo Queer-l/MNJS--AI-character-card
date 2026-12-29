@@ -4,7 +4,7 @@
  * 纯文本流式对话、AI 抽卡/补全、PNG/JSON 角色卡导入导出、
  * 工作区备份迁移、AI 小说润色与多格式导出，并统一注册所有 IPC / 桥接动作。
  */
-import { endpoint, field, latestMemory, memorySnapshot, memoryFields, readChatOptions } from './store.mjs';
+import { endpoint, field, latestMemory, memorySnapshot, memoryFields, readChatOptions, readStoryBackground } from './store.mjs';
 import { narrativeFields, numericFields, rewritePrompt } from './narrative.mjs';
 import { plainReplyText } from './stream-reply.mjs';
 import { createMemoryManager } from './memory.mjs';
@@ -415,6 +415,7 @@ function createWorkspace({
     if (action !== 'keep') throw new Error('无效操作');
     if (replyIndex !== undefined) memory.cancel(id);
     commitAnswer(id, pending);
+    if (replyIndex === undefined) drawing.afterReply(store.getSession(id));
     if (store.sessionProfileId(id)) memory.automatic(id);
   }
 
@@ -511,6 +512,7 @@ function createWorkspace({
         tail: committed ? current.messages.slice(-2) : [],
         changes: { ...memorySnapshot(current), updatedAt: current.updatedAt, recovery: current.recovery ?? null,
           draft: timers.get(id)?.text ?? current.draft } });
+      if (committed && replyIndex === undefined) drawing.afterReply(current);
       if (committed && !generation.cancelled && store.sessionProfileId(id) === profile.profileId) {
         memory.automatic(id, contextUsage);
       }
@@ -519,7 +521,7 @@ function createWorkspace({
 
   function register(handle) {
     registerTown(handle, { store, modelRequest, townMap });
-    drawing = registerArt(handle, { store, modelRequest, imageRequest, readImageBytes, saveArtFile });
+    drawing = registerArt(handle, { store, modelRequest, imageRequest, readImageBytes, saveArtFile, notify });
     handle('load', () => {
       const snapshot = store.snapshot();
       snapshot.chatFields = { narrativeFields, numericFields, memoryFields };
@@ -542,6 +544,9 @@ function createWorkspace({
       memory.manual(id);
     });
     handle('saveAppTheme', theme => store.saveAppTheme(theme));
+    handle('saveCssPreset', store.saveCssPreset);
+    handle('activateCssPreset', store.activateCssPreset);
+    handle('deleteCssPreset', store.deleteCssPreset);
     handle('savePromptPreset', input => store.savePromptPreset(input));
     handle('importSkill', input => store.importSkill(input));
     handle('activatePromptPreset', id => store.activatePromptPreset(id));
@@ -586,16 +591,20 @@ function createWorkspace({
       if (running?.id === id) throw new Error('请在本轮生成结束后切换通用提示词');
       store.setSessionPrompt(id, presetId);
     });
-    handle('setSessionProfile', (id, profileId, input) => {
+    handle('setSessionProfile', (id, profileId, input, background) => {
       if (running?.id === id) throw new Error('请在本轮生成结束后切换模型');
       if (profileId !== null) store.getProfile(profileId);
       const session = store.getSession(id);
-      if (session.profileId === profileId && input === undefined) return;
+      if (session.profileId === profileId && input === undefined && background === undefined) return;
       const options = readChatOptions(input ?? session.chatOptions);
+      const scene = background === undefined ? session.storyBackground : readStoryBackground(session, background);
+      if (scene && scene !== session.storyBackground) store.artProfile(scene.profileId);
       const previous = store.sessionProfileId(id);
       store.editSession(id, current => {
         current.profileId = profileId;
         current.chatOptions = options;
+        if (scene) current.storyBackground = scene;
+        else delete current.storyBackground;
       });
       if (previous !== store.sessionProfileId(id)) memory.cancel(id);
     });
@@ -762,7 +771,7 @@ function createWorkspace({
   }
 
   return { register, modelRequest, flushDrafts, close() {
-    drawing?.cancel();
+    drawing?.close();
     running?.cancel();
     memory.clear();
     flushDrafts();

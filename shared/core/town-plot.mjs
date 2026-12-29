@@ -27,9 +27,11 @@ const waters=['东木桥','南岸湖畔','西林塘'];
 const actions=['visit','talk','fish','gift','collect','game'];
 const system=[
   `你是小镇幕后编剧。只输出一个 JSON 对象，包含 thread（留给下期的未解线索）和 nodes（至少 ${minNodes} 个不同的主线任务节点）。不要输出代码、执行结果或长篇剧情。`,
+  '在 festivals 里从 festivalOptions 选最多七个活动名称，依次作为从本期开始每天的特色活动。goals 为每个居民选择一个适合其性格的 goalOptions 中的方向，格式为 [{"actor":"r1","goal":"花艺"}]。这些属于自由生活，不能作为任务前置条件。',
   '七个游戏日只是剧情更新周期。任务只按前置条件解锁，同一天可连续完成任意多个任务，也可同时进行多个分支。禁止按天排任务、填写发布日期或要求等到某天。',
   '玩家的 style 指定氛围与节奏，direction 指定希望看到的走向，avoid 是要避开的情节，优先遵守。空项自行发挥。不要照抄提示词。',
   '遵守世界规则与已有事实。居民间只有非恋爱关系，恋爱只可涉及玩家。不给玩家安排已经做出的选择，不替任何人决定感情，不虚构已完成的交易、委托和物品变化。',
+  '居民主动赠礼、上门拜访和约会的对象只能是玩家。不得在任务、线索或对话提示里安排居民彼此送礼、串门或约会。玩家仍可主动给居民送任务礼物。',
   '根据近七天的实际事件、玩家互动和未解线索继续。旧草案只代表可能性，未实际发生的行动不得当成事实。新要求与未发生的旧设想冲突时采用新要求。',
   '单个节点示例 {"id":"B","place":"钟楼书屋","action":"talk","actor":"r1","item":"","count":0,"objective":"询问花束的来历","requires":[["A"]],"next":["C"],"dialogue":[{"actor":"r1","prompt":"被问及时提到童年曾经收过这样的花束。"}]}。id 是本期唯一的短英文或数字编号，place 必须来自 places。',
   'requires 是前继节点编号组，同组全部完成、任一组满足即可。至少有一个起点，起点用 []。next 列出全部直接后继编号，无后继用 []。两端必须逐条对应，只引用本期节点，不得自指或成环。',
@@ -44,7 +46,7 @@ const system=[
 const str={type:'string'};
 const list=items=>({type:'array',items});
 const schema=objectSchema({
-  thread:str,
+  festivals:list(str),goals:list(objectSchema({actor:str,goal:str})),thread:str,
   nodes:{...list(objectSchema({
     id:str,place:str,action:{type:'string',enum:actions},
     actor:str,item:str,count:{type:'integer',minimum:0,maximum:5},
@@ -116,13 +118,16 @@ const key=(plan,node)=>plan.token+'/'+node.id;
 export function taskBoard(w,plan) {
   const active=activeNodes(w,plan).map(n=>({...visible(n),key:key(plan,n)}));
   const nextDay=current(w,plan)?plan.start+cycleDays:null;
-  return {active,done:history(plan),ready:nextDay!==null&&dayOf(w)<nextDay,nextDay};
+  const ready=nextDay!==null&&dayOf(w)<nextDay;
+  const today=ready?plan.festivals?.[dayOf(w)-plan.start]:null;
+  return {active,done:history(plan),ready,nextDay,featured:today||'',day:dayOf(w),goals:ready?plan.goals||[]:[]};
 }
 
 // 每次真实操作最多完成一个已发布节点。同一次交谈不能顺带完成刚解锁的后继。
 export function finishTask(w,plan,map,action,{key:taskKey,actor,item,gained}={}) {
-  if(w.room||w.paused||!map) return;
+  if(w.paused||!map) return;
   const node=activeNodes(w,plan).find(n=>{
+    if(w.room&&w.room.name!==n.place) return false;
     if(n.action!==action || (taskKey && taskKey!==key(plan,n))) return false;
     const point=map.places.find(p=>p.name===n.place);
     if(!point||Math.hypot(w.player.x-point.x,w.player.y-point.y)>2) return false;
@@ -139,7 +144,7 @@ export function finishTask(w,plan,map,action,{key:taskKey,actor,item,gained}={})
   return !!node;
 }
 
-export function plotRequest(w,snapshot,places,previous,goods=[],rooms={}) {
+export function plotRequest(w,snapshot,places,previous,goods=[],rooms={},map) {
   const start=dayOf(w);
   const names=new Map(snapshot.roles.map(c=>[c.id,c]));
   const actors=new Map();
@@ -157,7 +162,10 @@ export function plotRequest(w,snapshot,places,previous,goods=[],rooms={}) {
   const unfinished=previous?.nodes?.filter(n=>n.doneAt==null).map(n=>n.objective);
   const items=goods.map(({id,name,category,buy,habitat})=>({id,name,gift:category==='gift',buy,habitat}));
   const gameRooms=cast.length>=5?rooms:{};
+  const festivalOptions=map?.festivals?.map(f=>f.title)||[];
+  const goalOptions=map?.ambitions?.map(g=>g.name)||[];
   const payload={
+    festivalOptions,goalOptions,
     world:{name:w.name,background:w.background,rules:w.rules},places,fishingPlaces:waters,items,gameRooms,cast,
     completed:completed.map(n=>({place:n.place,objective:n.objective})),
     unfinished,unresolved:previous?.thread,
@@ -165,7 +173,10 @@ export function plotRequest(w,snapshot,places,previous,goods=[],rooms={}) {
     start,weather:w.weather,preferences:w.plot
   };
   function validate(data) {
-    return {worldId:w.id,start,hints:w.plot,history:completed,
+    const festivals=Array.isArray(data?.festivals)?data.festivals.slice(0,7).map(f=>festivalOptions.includes(f)?f:''):[];
+    const goals=Array.isArray(data?.goals)?data.goals.slice(0,actors.size)
+      .filter(g=>actors.has(g?.actor)&&goalOptions.includes(g.goal)).map(g=>({id:actors.get(g.actor),goal:g.goal})):[];
+    return {worldId:w.id,start,festivals,goals,hints:w.plot,history:completed,
       nodes:readNodes(data?.nodes,actors,places,items,gameRooms),thread:clean(data.thread,300)};
   }
   return {system,payload,strategy:{type:'town_plot',schema,validate},maxTokens:6400};

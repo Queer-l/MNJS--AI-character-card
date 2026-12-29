@@ -3,7 +3,7 @@ export const narrativeFields = {
   style: ['叙事模式', { natural:'自然沉浸', daily:'日常聊天', novel:'小说叙事', fast:'快速剧情', emotion:'细腻情感', group:'多角色互动', custom:'完全自定义' }],
   variety: ['防重复强度', { standard:'标准', off:'关闭', light:'轻度', strong:'强力' }],
   lengthMode: ['回复长度', { adaptive:'自适应', tiny:'极简', short:'简短', normal:'标准', detailed:'详细', long:'长篇', manual:'自定义' }],
-  pace: ['剧情推进', { auto:'随情境', slow:'放慢', medium:'适中', fast:'加快' }],
+  pace: ['角色主动性', { auto:'随情境', wait:'仅回应', slow:'轻引导', medium:'共同推进', fast:'主动带剧情' }],
   inner: ['心理描写', { auto:'随情境', low:'较少', medium:'适中', high:'丰富' }],
   scenery: ['环境描写', { auto:'随情境', low:'较少', medium:'适中', high:'丰富' }],
   openings: ['开头变化', { on:'开启', off:'关闭' }],
@@ -11,7 +11,7 @@ export const narrativeFields = {
   paragraphs: ['段落变化', { on:'开启', off:'关闭' }],
   questions: ['减少反问', { on:'开启', off:'关闭' }],
   appearance: ['减少重复外貌', { on:'开启', off:'关闭' }],
-  agency: ['不替用户行动', { on:'开启', off:'关闭' }],
+  agency: ['代写我的行动', { on:'不代写', minor:'仅补过渡动作', coauthor:'协作叙事', off:'按原提示词' }],
   greetingMode: ['开场白', { auto:'总结后用摘要', full:'始终保留原文' }],
   loreMode: ['世界书匹配', { smart:'当前与最近一轮', user:'仅本次用户输入', legacy:'当前与最近三轮' }]
 };
@@ -21,14 +21,27 @@ export const numericFields = {
   loreBudget: ['世界书字符预算', 0, 64000], loreCooldown: ['冷却轮数',0,20]
 };
 const styles = {
-  natural:'按情境自然回应，让对话和动作有长短疏密之分。',
-  daily:'像熟人日常交流，以简短对白为主，少用旁白。',
-  novel:'用连贯的小说叙事推进因果，场景细节服务于人物选择。',
+  natural:'先回应对方最新的言行。',
+  daily:'日常聊天，以简短对白为主，直接接话，允许口语、停顿和短句。省去小说式开场和收尾。',
+  novel:'小说叙事，沿用当前视角和时空，用具体动作、对白与后果串起因果。在有意义的变化处收束，给对方留出回应空间。',
   fast:'尽快推进事件，直接写行动及结果，省略重复铺垫。',
   emotion:'通过具体细节呈现细微的情绪变化，不反复解释同一感受。',
   group:'按在场人物的动机和知情范围决定谁开口，区分声线，不必轮流表态。'
 };
 const lengths = { tiny:'20～100', short:'80～200', normal:'200～500', detailed:'500～1000', long:'1000～2000' };
+
+// 主动推进角色自己的情节，与允许代写用户的范围分别控制。
+const paceRules = {
+  wait:'只回应当前话题或动作，等用户推动下一步。未经要求不引入新事件、转场或跳时。',
+  slow:'放慢节奏，留在当前场景，必要时让角色给出一个小线索或提议，等用户回应。',
+  medium:'共同推进，角色可以主动做一件符合动机的事，写出直接结果后交还选择。',
+  fast:'主动带动剧情，角色可发起行动、引入合理变化并推进到下一个选择点，遇到用户的决定就停。'
+};
+const agencyRules = {
+  on:'不要替用户说话、行动、决定或感受。邀请不等于接受，等用户自己选择。',
+  minor:'仅可补足用户已明确发起的动作中的过渡细节。用户的新行动、台词、意愿和感受由用户自己写。',
+  coauthor:'可按用户已表达的意图补写日常动作与简短对白。涉及承诺、亲密接触、冲突或改变关系的决定，必须留给用户。'
+};
 
 export function matchLorebook(character, prior, text, options = {}) {
   const entries = character?.lorebook;
@@ -77,6 +90,15 @@ function repeated(list, threshold) {
   return [...counts].filter(([,n])=>n>=threshold).sort((a,b)=>b[1]-a[1]).map(([k])=>k);
 }
 
+// 同一种行为可能有多种措辞。仅提示核对最近连续几轮，不把推测写成剧情事实。
+const plotBeats = [
+  ['反复确认', /(?:确定|当真|想清楚|决定好|考虑好|想好|真的要|真的愿意).{0,16}[吗么呢？?]/],
+  ['重复邀约', /(?:要不要|愿不愿意|想不想|有没有兴趣|不如|愿意).{0,12}(?:一起|跟我|和我|去|来)/],
+  ['准备出发', /(?:准备|收拾|打点|整理).{0,10}(?:行李|行囊|出发|动身|上路)|(?:该|这就|马上|准备好就)(?:走了|出发|动身|上路)/],
+  ['等待答复', /(?:等候|等着|等待|静候|等你|等她|等他).{0,10}(?:回答|回应|答复|开口|表态|决定|答案)/],
+  ['重复安慰', /(?:不用怕|别怕|放心吧|别担心|没事的|有我在|我会陪着你)/]
+];
+
 // Count distinct turns, not repeated tokens in a single paragraph. Bound work even on novel-length replies.
 export function repetitionHints(history, options = {}) {
   const level = options.variety ?? 'standard';
@@ -85,6 +107,9 @@ export function repetitionHints(history, options = {}) {
   const rows = history.slice(level === 'strong' ? -12 : -8).filter(m=>m.role==='assistant').map(m=>shape(m.text));
   if (rows.length < n) return [];
   const hints = [];
+  const recent = rows.slice(-n);
+  const beat = plotBeats.find(([,pattern]) => recent.every(row => pattern.test(row.body)));
+  if (beat) hints.push('最近可能在重复「'+beat[0]+'」，核对用户最新答复和已完成的动作，已有结论就承接其结果，尊重拒绝和停留的要求');
   for (const [key,label] of [['head','开头'],['tail','结尾']]) {
     if (options[key === 'head' ? 'openings' : 'endings'] === 'off') continue;
     for (let width=12;width>=4;width--) {
@@ -125,36 +150,61 @@ export function repetitionHints(history, options = {}) {
   }
   if (phrases.length) hints.push('少复用动作、情绪或措辞：'+phrases.join('、'));
   if (duplicate) hints.push('近期出现相同正文，回应新信息，不要重演已发生的情节');
-  if (level==='strong' && hints.length) hints.push('避免重述同一情境，优先回应本轮新信息，必要时推进一个具体变化');
+  if (level==='strong' && hints.length) hints.push('优先回应本轮新信息，保留角色口头禅，避免重演已发生的情节');
   return hints;
 }
 
 export function staticNarrativePrompt(options = {}, role, limits = {}) {
   const style = options.style ?? (role ? 'natural' : 'custom');
   const length = options.lengthMode ?? (role ? 'adaptive' : undefined);
-  const notes = [styles[style]];
+  const notes = [];
   if (style !== 'custom') {
-    if (options.agency !== 'off') notes.push('不要替用户说话、行动或决定感受。');
-    for (const key of ['pace','inner','scenery']) {
-      if (options[key] && options[key] !== 'auto') {
-        const [label, choices] = narrativeFields[key];
-        notes.push(label+'采用「'+choices[options[key]]+'」。');
-      }
+    if (role) notes.push('角色设定和关系优先于文风。保持独有的立场和口吻，不强行亲近。');
+    if (style !== 'fast' || !paceRules[options.pace]) notes.push(styles[style]);
+    for (const key of ['inner','scenery']) {
+      const [label, choices] = narrativeFields[key];
+      const level = options[key] ?? 'auto';
+      if (level === 'auto') {
+        notes.push(key === 'inner' ? '心理只写影响选择的念头。' : '环境只写相关变化，闲聊可省略。');
+      } else notes.push(label+'采用「'+choices[level]+'」，紧扣当前情境。');
     }
     if (options.variety !== 'off') {
-      notes.push('历史只供延续事实和人物关系，不模仿句式与节奏。');
-      if (options.appearance !== 'off') notes.push('外貌与环境未变化时不必重复介绍。');
-      if (options.questions !== 'off') notes.push('不必每次都向用户提问。');
+      notes.push('承接已定事项，不重复确认或重演。');
+      if (options.appearance !== 'off') notes.push('外貌未变不重述。');
+      if (options.questions !== 'off') notes.push('只在确有疑问时提问，避免反问收尾。');
     }
   }
-  if (length==='adaptive' && style !== 'custom') notes.push('按当前内容决定篇幅，简单回应可只写一句，关键场景再展开。');
-  if (lengths[length] && limits.minReply == null && limits.maxReply == null) notes.push('建议约'+lengths[length]+'字，允许随内容浮动。');
+  if (limits.minReply == null && limits.maxReply == null) {
+    if (length==='adaptive' && style !== 'custom') notes.push('简单回应可只写一句，转折或复杂问题按需展开。');
+    if (lengths[length]) notes.push('建议约'+lengths[length]+'字，允许随内容浮动。');
+  }
+  notes.push(paceRules[options.pace], agencyRules[options.agency ?? (style === 'custom' ? undefined : 'on')]);
   return notes.filter(Boolean).join('\n');
 }
 
-export function dynamicNarrativePrompt(history, options = {}) {
+function adaptiveHint(input, options, role, limits) {
+  const style = options.style ?? (role ? 'natural' : 'custom');
+  if (!input || style === 'custom' || limits.minReply != null || limits.maxReply != null ||
+      (options.lengthMode ?? (role ? 'adaptive' : undefined)) !== 'adaptive') return '';
+  const text = input.trim();
+  if (/^(?:推进事件|新增人物与设定|地点转移|时间变化|冲突升级|情绪转折|埋伏笔|场景描写)[：:]|^(?:请)?(?:详细描写|展开写|细写|详细解释)/.test(text)) {
+    return '本轮按要求展开关键变化和直接影响，避免把篇幅花在回顾上。';
+  }
+  if (style === 'novel' || style === 'fast' || options.pace === 'fast') return '';
+  if (/^(?:早安?|晚安|早上好|你好呀?|嗨|在吗|嗯+|哦+|好[的呀啊吧]?|行|知道了|谢谢你?|没事|拜拜|再见)[~～！!。.，,？?…]*$/.test(text)) {
+    return '本轮简短接话即可。若这句话确认了此前的选择，直接承接其结果。';
+  }
+  if (text.length <= 36 && /好累|难过|伤心|烦死|好烦|睡不着|很害怕|好开心/.test(text)) {
+    return '先回应对方的感受，给对方留出说话空间，避免一口气罗列建议。';
+  }
+  if (style === 'daily' && text.length <= 32 && /[?？]$/.test(text)) return '先用一两句直接回答，复杂处再展开。';
+  return '';
+}
+
+export function dynamicNarrativePrompt(history, options = {}, input = '', role, limits = {}) {
   const hints = repetitionHints(history, options);
-  return hints.length ? '近期重复特征（只作参考，保留必要称呼与指定格式）：' + hints.join('；') + '。' : '';
+  const length = adaptiveHint(input, options, role, limits);
+  return [length, hints.length && '近期重复特征（只作参考，保留必要称呼与指定格式）：' + hints.join('；') + '。'].filter(Boolean).join('\n');
 }
 
 export function narrativePrompt(history, options, role, limits = {}) {
