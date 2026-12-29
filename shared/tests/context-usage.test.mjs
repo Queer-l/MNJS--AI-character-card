@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createStoreWithStorage } from '../core/store.mjs';
 import { createWorkspace } from '../core/workspace.mjs';
-import { normalizeUsage } from '../core/model-usage.mjs';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { addUsage, normalizeUsage } from '../core/model-usage.mjs';
 import { planContext } from '../core/context.mjs';
 
 test('命中数、未命中数、未报告和非法值可区分，缓存写入只算输入', () => {
@@ -13,6 +15,32 @@ test('命中数、未命中数、未报告和非法值可区分，缓存写入�
     {inputTokens:100,cachedTokens:0});
   assert.deepEqual(normalizeUsage({prompt_tokens:80}),{inputTokens:80});
   assert.deepEqual(normalizeUsage({prompt_tokens:80,prompt_cache_hit_tokens:81,completion_tokens:-1}),{inputTokens:80});
+});
+
+test('回复和记忆面板区分真实用量、估算、零命中与未报告，按当时窗口计占比', () => {
+  const source = readFileSync(new URL('../web/ui.js', import.meta.url), 'utf8');
+  const data = { general: {}, contextUsage: { chat: { tokens: 321, ratio: 0.1, limit: 8000 } } };
+  const view = runInNewContext(source.slice(source.indexOf('function memoryProgress('),
+    source.indexOf('function chatArticle(')) + '\n({memoryProgress, replyStats})',
+    { data, generation: null, chatProfile: () => true });
+  for (const raw of [
+    { prompt_tokens: 200, cached_tokens: 100 },
+    { prompt_tokens: 200, prompt_tokens_details: { cached_tokens: 100 } },
+    { input_tokens: 80, cache_creation_input_tokens: 20, cache_read_input_tokens: 100 },
+    { input_tokens: 200, input_tokens_details: { cached_tokens: 100 } }
+  ]) {
+    const stats = addUsage({ context: { limit: 4000 }, firstMs: 12, totalMs: 45 },
+      normalizeUsage({ ...raw, output_tokens: 22 }));
+    const drawer = view.memoryProgress({ id: 'chat', messages: [{role:'user'}, {role:'assistant', stats}] });
+    assert.match(drawer, /本地估算 · 当前上下文 321/);
+    for (const html of [drawer, view.replyStats(stats)]) {
+      assert.match(html, /输入 200 Token（占当时窗口 5.0%）/);
+      assert.match(html, /输出 22 Token · 缓存命中 100 Token · 命中率 50.0%/);
+    }
+    assert.match(view.replyStats({...stats, cachedTokens:0}), /命中率 0.0%/);
+    assert.match(view.replyStats({...stats, cachedTokens:undefined}), /缓存命中率 —/);
+    assert.doesNotMatch(view.replyStats({...stats, requests:2}), /占当时窗口/);
+  }
 });
 
 test('同名配置按 ID 累计，缓存命中率按 Token 加权，历史切换不会重复计费，重启保留统计', async () => {

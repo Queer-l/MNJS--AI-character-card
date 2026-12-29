@@ -404,14 +404,14 @@ function createWorkspace({
     const pending = session.recovery;
     if (!pending) throw new Error('没有暂存回复');
     if (action === 'discard') return store.editSession(id, s => { delete s.recovery; });
-    const { replyIndex, count, text, input, rewrite } = pending;
+    const { replyIndex, count, text, input, rewrite, continuation } = pending;
     if (count !== session.messages.length || (replyIndex !== undefined &&
         (replyIndex !== count - 1 || session.messages[replyIndex]?.role !== 'assistant' ||
          session.messages[replyIndex - 1]?.role !== 'user'))) throw new Error('对话已改变，请复制后丢弃暂存内容');
     const message = { role: 'user', text: field(input, '消息', 16000) };
-    if (action === 'retry') return generateReply(id, message, sessionProfile(id), replyIndex, rewrite);
+    if (action === 'retry') return generateReply(id, message, sessionProfile(id), replyIndex, rewrite, { continuation });
     if (!text?.trim()) throw new Error('没有可用正文');
-    if (action === 'continue') return generateReply(id, message, sessionProfile(id), replyIndex, undefined, text);
+    if (action === 'continue') return generateReply(id, message, sessionProfile(id), replyIndex, undefined, { continuation, prefix: text });
     if (action !== 'keep') throw new Error('无效操作');
     if (replyIndex !== undefined) memory.cancel(id);
     commitAnswer(id, pending);
@@ -419,7 +419,7 @@ function createWorkspace({
     if (store.sessionProfileId(id)) memory.automatic(id);
   }
 
-  function generateReply(id, message, profile, replyIndex, rewrite, prefix = '') {
+  function generateReply(id, message, profile, replyIndex, rewrite, { continuation = false, prefix = '' } = {}) {
     const snapshot = store.snapshot();
     const general = { ...snapshot.general };
     const session = store.getSession(id);
@@ -432,8 +432,13 @@ function createWorkspace({
     const context = replyIndex === undefined ? session : {
       ...session, messages: prior, ...memorySnapshot(latestMemory(prior))
     };
-    const turn = prefix ? [message, { role: 'assistant', text: prefix },
-      { role: 'user', text: '接着上一条未完成的正文继续写，只输出后续内容，不复述已有部分。' }] : [message];
+    const original = continuation ? session.messages[replyIndex].text : '';
+    const base = continuation ? original + '\n\n' : '';
+    const fragment = prefix.slice(base.length);
+    const turn = prefix || continuation ? [message, { role: 'assistant', text: prefix || original },
+      { role: 'user', text: continuation
+        ? '接着上一条回复继续写，保持原有视角和语气，自然推进情节。只输出新增正文，不复述已有内容，不替用户发言。'
+        : '接着上一条未完成的正文继续写，只输出后续内容，不复述已有部分。' }] : [message];
     const plan = planContext(context, general, options, turn, rewritePrompt(rewrite, session.messages[replyIndex]?.text));
     const { omitted, skippedLore, skippedMemory, skipStyle } = plan.usage;
     if (omitted || skippedLore || skippedMemory || skipStyle) {
@@ -454,7 +459,7 @@ function createWorkspace({
       system: plan.system
     };
     const pending = { input: message.text, replyIndex, rewrite, count: session.messages.length,
-      loreIndices: plan.loreIndices };
+      ...(continuation && { continuation }), loreIndices: plan.loreIndices };
     const started = performance.now();
     const elapsed = () => Math.round(performance.now() - started);
     let firstMs, partial = '', failure;
@@ -463,7 +468,7 @@ function createWorkspace({
       if (generation.cancelled) return;
       if (streamText.trim()) firstMs ??= elapsed();
       partial = streamText;
-      notify({ type: 'delta', id, text: prefix + streamText });
+      notify({ type: 'delta', id, text: fragment + streamText });
     };
     const generation = { id, request: null, cancelled: false, cancel() {
       generation.cancelled = true;
@@ -481,7 +486,7 @@ function createWorkspace({
     }
     requestReply().then(raw => {
       if (generation.cancelled) return;
-      const reply = validateReply(plainReplyText(raw), general, prefix);
+      const reply = base + validateReply(plainReplyText(raw), general, fragment);
       const totalMs = elapsed();
       const stats = replyMetrics(totalMs);
       commitAnswer(id, { ...pending, text: reply, stats });
@@ -493,7 +498,7 @@ function createWorkspace({
       }
     }).finally(() => {
       if (!committed) {
-        const text = failure instanceof ReplyLengthError ? failure.reply : partial.trim() ? prefix + partial : '';
+        const text = failure instanceof ReplyLengthError ? base + failure.reply : partial.trim() ? base + fragment + partial : '';
         if (text) {
           const reason = generation.cancelled ? '已停止生成' : failure instanceof ReplyLengthError
             ? '字数超出设置范围' : '生成中断';
@@ -717,6 +722,31 @@ function createWorkspace({
       timers.set(id, { text: input, timer });
     });
     handle('branchSession', (id, index) => store.branchSession(id, index));
+    handle('rewindSession', (id, end, expectedCount) => {
+      if (running?.id === id) throw new Error('请先停止生成');
+      const { messages, recovery } = store.getSession(id);
+      if (recovery) throw new Error('请先保留或丢弃暂存回复');
+      if (messages.length !== expectedCount || !Number.isSafeInteger(end) || end < 0 ||
+          end >= messages.length || end % 2 || messages.length % 2 ||
+          messages[end]?.role !== 'user' || messages[end + 1]?.role !== 'assistant') {
+        throw new Error('回退位置无效或对话已改变，请重新选择');
+      }
+      persistDraft(id);
+      drawing.rewind(id, end);
+      memory.cancel(id);
+      store.rewindSession(id, end);
+    });
+    handle('continueReply', id => {
+      if (running) throw new Error('已有会话正在生成');
+      const { messages, recovery } = store.getSession(id);
+      if (recovery) throw new Error('请先保留或丢弃暂存回复');
+      const replyIndex = messages.length - 1;
+      const input = messages[replyIndex - 1];
+      if (input?.role !== 'user' || messages[replyIndex]?.role !== 'assistant' || !messages[replyIndex].text?.trim()) {
+        throw new Error('暂无可续写的回复');
+      }
+      generateReply(id, { role: 'user', text: input.text }, sessionProfile(id), replyIndex, undefined, { continuation: true });
+    });
     handle('send', (id, input) => {
       if (running) throw new Error('已有会话正在生成');
       const text = field(input, '消息', 16000);

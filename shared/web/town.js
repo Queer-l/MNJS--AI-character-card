@@ -330,7 +330,7 @@ window.mnjsTown = (() => {
       };
       const rainy=map.isRain(world.weather);
       get('.town-time i').classList.toggle('raining',rainy);
-      set('.town-time i',rainy?world.weather:world.weather==='薄雾'?'☁':m%1440>=360&&m%1440<1080?'☀':'☾');
+      set('.town-time i',rainy?world.weather:m%1440>=360&&m%1440<1080?'☀':'☾');
       set('.town-time span','第 '+(Math.floor(m/1440)+1)+' 天');
       set('.town-time strong',time(Math.floor(m/60)%24)+':'+time(m%60));
       set('.town-place span',location());
@@ -538,9 +538,7 @@ window.mnjsTown = (() => {
           }
         }
       }
-      if(world.weather==='薄雾') {
-        ctx.fillStyle='#e2faf84a';ctx.fillRect(cx,cy,w,h);
-      } else if(rainy) art.rain(ctx,cx,cy,w,h,clock,heavy);
+      if(rainy) art.rain(ctx,cx,cy,w,h,clock,heavy);
       ctx.fillStyle='#503831';
       const top=Math.round(y)-(rainy?48:35)+Math.round(Math.sin(clock*3));
       for(let i=0;i<=5;i++) ctx.fillRect(Math.round(x)-5+i,top+i,11-2*i,1);

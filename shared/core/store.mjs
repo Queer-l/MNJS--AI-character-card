@@ -127,6 +127,8 @@ const builtinGuideTemplate = Object.freeze({
         '• 长按消息或在电脑上右键点击，可打开「消息操作」。对最近一轮可选择「重新生成」，也可对用户消息选择「编辑并重试」。',
         '• 「定向重新生成」可换表达、换剧情、缩写、扩写、强化角色或填写本次要求。改写会把上一版正文交给当前对话的模型。',
         '• 同一轮有多个回复时，可通过回复下方的版本按钮查看候选并选用其中一个。',
+        '• 点击输入框下方的「续写」，角色会接着末条回复往下写。可以连续续写，也可以在版本按钮中选回原文。',
+        '• 「删除末轮」会移除最后一组问答。长按或右键较早的回复，选择「回退到这里」可保留该回复并删除之后的所有轮次。确认后无法撤销。',
         '• 选择「分出新对话」可从消息所在位置开启另一条剧情。对较早的回复重新生成时，也会另开一条对话。'
       ].join('\n')
     },
@@ -1088,27 +1090,39 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     return session;
   }
 
+  function historyThrough(source, end) {
+    const messages = source.messages.slice(0, end);
+    const context = messages.length && messages.length === source.messages.length
+      ? source : latestMemory(messages);
+    const scene = source.storyBackground;
+    return {
+      messages, ...memorySnapshot(context),
+      illustrations: source.illustrations?.filter(link => link.index < end),
+      ...(scene && { storyBackground: { ...scene, from: Math.min(scene.from, Math.floor(end / 2)) } })
+    };
+  }
+
+  function rewindSession(id, end) {
+    editSession(id, session => {
+      Object.assign(session, historyThrough(session, end));
+      session.updatedAt = Date.now();
+    });
+  }
+
   function branchSession(id, index, change) {
     const source = getSession(id);
     const selected = source.messages[index];
     if (!Number.isInteger(index) || (!selected && !(index === -1 && source.character?.greeting))) {
       throw new Error('消息不存在');
     }
-    const end = index + (selected?.role === 'assistant' ? 1 : 0);
-    const messages = source.messages.slice(0, Math.max(0, end));
-    const context = messages.length && messages.length === source.messages.length
-      ? source : latestMemory(messages);
+    const end = Math.max(0, index + (selected?.role === 'assistant' ? 1 : 0));
     const session = {
-      id: randomUUID(), messages, draft: selected?.role === 'user' ? selected.text : '', updatedAt: Date.now(),
+      id: randomUUID(), draft: selected?.role === 'user' ? selected.text : '', updatedAt: Date.now(),
       character: source.character, persona: source.persona, prePrompt: source.prePrompt, profileId: source.profileId,
-      illustrations: source.illustrations?.filter(link => link.index < end || link.index === -1),
       promptPresetId: source.promptPresetId, chatOptions: source.chatOptions,
-      ...memorySnapshot(context)
+      ...historyThrough(source, end)
     };
     const branch = structuredClone(session);
-    if (source.storyBackground) {
-      branch.storyBackground = { ...source.storyBackground, from: Math.min(source.storyBackground.from, Math.floor(messages.length / 2)) };
-    }
     change?.(branch);
     update(next => next.sessions.unshift(branch));
     return session.id;
@@ -1158,7 +1172,7 @@ function createStoreWithStorage(storage, encryption, randomUUID) {
     getRemovedBundledPlugins: platform => data.removedBundledPlugins[platform],
     getUndercover: () => data.undercover, roleProfileId, sessionProfileId, newId: randomUUID,
     savePersona, deletePersona, activatePersona, savePromptPreset, importSkill, activatePromptPreset, deletePromptPreset, setSessionPrompt,
-    saveContext, getRole, saveRole, deleteRole, newSession, getSession, branchSession, editSession,
+    saveContext, getRole, saveRole, deleteRole, newSession, getSession, branchSession, rewindSession, editSession,
     getBook, addBook, editBook, deleteBook, setListingFlag, saveSessionDetails,
     referencedImageKeys, referencedAudioKeys, exportBackupData, importBackupData
   };

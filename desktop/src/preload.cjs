@@ -14,7 +14,7 @@ const actions = [
   'saveCssPreset', 'activateCssPreset', 'deleteCssPreset',
   'exportBackup', 'importBackup', 'cleanupImages', 'exportRolePng', 'importRoleCard', 'ttsSpeak',
   'saveContext', 'summarizeNow', 'drawRole', 'completeRole', 'repairRole', 'saveRole', 'deleteRole',
-  'newSession', 'openSession', 'deleteSession', 'branchSession', 'draft', 'recoverReply', 'send', 'regenerate', 'selectReply', 'stop',
+  'newSession', 'openSession', 'deleteSession', 'branchSession', 'rewindSession', 'draft', 'recoverReply', 'send', 'regenerate', 'continueReply', 'selectReply', 'stop',
   'setListingFlag', 'saveSessionDetails', 'setSessionProfile',
   'loadWerewolf', 'startWerewolf', 'playWerewolf',
   'loadUndercover', 'startUndercover', 'playUndercover',

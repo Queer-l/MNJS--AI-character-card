@@ -42,6 +42,23 @@ function sceneFixture(draw) {
   return { ...f, role, id, configure, send, ui };
 }
 
+test('删除末轮清除插画关联并恢复旧背景，图片留在画廊', async () => {
+  let sequence = 0;
+  const { api, store, id, configure, send, ui } = sceneFixture(() => ({
+    result: Promise.resolve({ ...image, key: String(++sequence).repeat(64) + '.png' })
+  }));
+  configure(1);
+  await send('第一轮');
+  const first = ui.background(store.getSession(id));
+  await send('第二轮');
+  assert.notEqual(ui.background(store.getSession(id)).key, first.key);
+  api.rewindSession(id, 2, 4);
+  const session = store.getSession(id);
+  assert.deepEqual(session.illustrations.map(link => link.index), [1]);
+  assert.equal(ui.background(session).key, first.key);
+  assert.equal(api.load().gallery.length, 2);
+});
+
 test('剧情背景按启用后的新增轮次绘制，保留插画、画廊和分支，手动画图不替换背景', async()=>{
   const { api, store, open, id, role, configure, send, calls, ui, events } = sceneFixture();
   const other = api.newSession(role);

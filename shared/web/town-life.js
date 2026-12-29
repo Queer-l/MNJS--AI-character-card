@@ -737,7 +737,6 @@ window.createTownLife = function (context,world,player) {
       const remarks=world.weather==='大雨'?['伞都快撑不住了！','路上积水了，小心脚下。']:
         world.weather==='小雨'?['雨点打在屋檐上，还挺好听的。','踩到水洼了，鞋尖湿了一点。']:
         hour>=21||hour<6?['夜深了，早点休息吧。','今晚真安静……']:
-        world.weather==='薄雾'?['雾真大，慢点走。','等雾散了再去湖边吧。']:
         ['风吹过来，正好。','好像闻到面包的香味了。','今天的云真好看。'];
       if(going) remarks.push('去'+goal.name+'看看吧。');
       if(Math.random()<.5) speak(a,remarks[Math.floor(Math.random()*remarks.length)],true);

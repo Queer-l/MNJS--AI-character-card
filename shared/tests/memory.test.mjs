@@ -36,6 +36,21 @@ function setup(options = {}) {
   return {id,api,store,events,calls,jobs,send,finish,workspace,chat:()=>store.getSession(id)};
 }
 
+test('回退取消未完成的总结，迟到结果不会覆盖保留轮次的记忆', async () => {
+  const { api, id, send, chat, jobs, finish } = setup();
+  await send('保留');
+  api.summarizeNow(id);
+  await finish();
+  await send('删除');
+  api.summarizeNow(id);
+  api.rewindSession(id, 2, 4);
+  assert.equal(jobs[1].cancelled, true);
+  await finish(1);
+  assert.equal(chat().summaryCoveredMessages, 2);
+  assert.equal(chat().longSummary, '长0');
+  assert.equal(api.load().memoryStatus[id], 'idle');
+});
+
 test('前台只请求正文，上下文达到 70% 阈值后独立压缩，忙时继续聊天且覆盖点准确', async ()=>{
   // contextWindow=4000 => 70% 阈值 = 2800 tokens；每轮约 600 中文字符 ≈ 720 tokens，4 轮后超过 2800 触发自动压缩
   const {api,id,send,chat,jobs,calls,events,finish}=setup({recentRounds:1,contextWindow:4000});

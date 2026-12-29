@@ -103,7 +103,7 @@ export function registerArt(handle, { store, modelRequest, imageRequest, readIma
     const params = { model: config.model, prompt: pixel ? pixelPrompt(prompt) : style ? prompt + '\n画风：' + style : prompt,
       size, quality, n: 1, output_format: 'png' };
     const url = config.address + (reference ? '/images/edits' : '/images/generations');
-    const current = { request: imageRequest({ url, key: config.key, params, reference }, config.timeout * 1000) };
+    const current = { target, request: imageRequest({ url, key: config.key, params, reference }, config.timeout * 1000) };
     job = current;
     try {
       const image = await current.request.result;
@@ -193,5 +193,12 @@ export function registerArt(handle, { store, modelRequest, imageRequest, readIma
       } else throw new Error('未知画廊操作');
     });
   });
-  return { afterReply, close() { queue.length = 0; cancel(); }, busy: () => !!job };
+  function rewind(id, end) {
+    const removed = target => target?.sessionId === id && target.index >= end;
+    if (removed(job?.target)) throw new Error('请先等待该轮插画完成或取消绘图');
+    for (let index = queue.length - 1; index >= 0; index--) {
+      if (removed(queue[index].target)) queue.splice(index, 1);
+    }
+  }
+  return { afterReply, rewind, close() { queue.length = 0; cancel(); }, busy: () => !!job };
 }

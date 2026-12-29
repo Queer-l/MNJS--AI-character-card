@@ -7,6 +7,13 @@ import map from '../web/town-map.js';
 import { createStoreWithStorage } from '../core/store.mjs';
 import { registerTown } from '../core/town.mjs';
 
+test('自动天气完整周期和固定天气选项均只包含晴天和雨天',()=>{
+  assert.deepEqual(Array.from(map.climates),['自动','晴','小雨','大雨']);
+  for(let minutes=0;minutes<14*1440;minutes+=60){
+    assert.ok(['晴','小雨','大雨'].includes(map.weatherAt({climate:'自动',minutes})));
+  }
+});
+
 test('自动天气跟随游戏日期切换，固定天气跨夜保持',()=>{
   const w={climate:'自动',minutes:480};
   assert.equal(map.weatherAt(w),'晴');

@@ -629,10 +629,11 @@ function memoryProgress(session) {
   const pending = Math.max(0, Math.ceil((session.messages.length - (session.summaryCoveredMessages || 0)) / 2));
   const label = busy ? '后台压缩整理中…' : failed ? '整理失败，旧记忆已保留' : pending ? `未压缩 ${pending} 轮` : '暂无待整理对话';
   const usageText = usage
-    ? `当前上下文约 ${usage.tokens.toLocaleString('zh-CN')} / ${(usage.limit / 1000).toFixed(0)}K Tokens（${(usage.ratio * 100).toFixed(1)}%）`
+    ? `本地估算 · 当前上下文 ${usage.tokens.toLocaleString('zh-CN')} / ${(usage.limit / 1000).toFixed(0)}K Tokens（${(usage.ratio * 100).toFixed(1)}%）`
     : '';
   return `<div class="drawer-card-head"><span role="status">${label}</span>
     <button data-action="memory-update" ${busy || !pending || generation?.id === session.id || !chatProfile(session) ? 'disabled' : ''}>${failed ? '重试' : '立即整理'}</button></div>
+    ${session.messages.length ? `<div class="reported-usage"><strong>末轮回复 · 服务商回传</strong><small>${reportedUsage(session.messages.at(-1).stats)}</small></div>` : ''}
     <small>${usageText ? usageText + ' · ' : ''}${autoCompact ? '达 70% 自动压缩' : '仅手动整理'}</small>
     ${usage ? `<progress class="context-meter" max="1" value="${usage.ratio}" aria-label="估算上下文占比"></progress>
       <small>设定 ${tokenCount(usage.stable)} · 记忆 ${tokenCount(usage.memory)} · 历史 ${tokenCount(usage.history)}（${usage.rounds} 轮）</small>
@@ -649,6 +650,17 @@ function cacheRate(usage) {
   if (!Number.isSafeInteger(cachedTokens) || !Number.isSafeInteger(cacheInputTokens) || cacheInputTokens <= 0) return null;
   if (cachedTokens < 0 || cachedTokens > cacheInputTokens) return null;
   return (cachedTokens / cacheInputTokens * 100).toFixed(1) + '%';
+}
+
+function reportedUsage(stats = {}) {
+  const input = tokenCount(stats.inputTokens);
+  const rate = cacheRate(stats);
+  const limit = stats.context?.limit;
+  const share = input !== '—' && Number.isSafeInteger(limit) && limit > 0 && stats.requests === 1
+    ? `（占当时窗口 ${(stats.inputTokens / limit * 100).toFixed(1)}%）` : '';
+  const cache = rate === null ? '缓存命中率 —' :
+    `缓存命中 ${tokenCount(stats.cachedTokens)} Token · 命中率 ${rate}`;
+  return `输入 ${input} Token${share} · 输出 ${tokenCount(stats.outputTokens)} Token · ${cache}`;
 }
 
 function profileUsage(usage = {}) {
@@ -670,15 +682,13 @@ function replyStats(stats) {
   if (!Number.isFinite(stats?.firstMs) || !Number.isFinite(stats.totalMs)) return '';
   const seconds = ms => (ms / 1000).toFixed(2) + ' 秒';
   const rate = cacheRate(stats);
-  const details = ['首字 ' + seconds(stats.firstMs), '缓存命中率 ' + (rate ?? '—'), '总计 ' + seconds(stats.totalMs)];
-  if (Number.isSafeInteger(stats.inputTokens)) details.push('输入 ' + tokenCount(stats.inputTokens));
-  if (Number.isSafeInteger(stats.outputTokens)) details.push('输出 ' + tokenCount(stats.outputTokens));
+  const details = [reportedUsage(stats), '首字 ' + seconds(stats.firstMs), '总计 ' + seconds(stats.totalMs)];
   if (stats.repaired) details.push('含格式修复');
   const context = stats.context;
   const cache = rate ? `命中 ${tokenCount(stats.cachedTokens)} / ${tokenCount(stats.cacheInputTokens)} 输入 Token · ${tokenCount(stats.cacheReports)} / ${tokenCount(stats.requests)} 次请求回传缓存数据`
     : '服务商未返回可用的缓存统计';
   return `<details class="reply-stats"><summary>${details.join(' · ')}</summary>
-    <div>${cache}</div>
+    <div>服务商回传 · ${cache}。— 表示无可用数据。</div>
     ${context ? `<div>首个请求预估 ${tokenCount(context.tokens)} Token · 固定设定 ${tokenCount(context.stable)} · 记忆 ${tokenCount(context.memory)} · 历史 ${tokenCount(context.history)}</div>
       <div>本轮内容 · 世界书 ${tokenCount(context.lore)} · 动态提示 ${tokenCount(context.dynamic)} · 输入 ${tokenCount(context.current)}</div>` : ''}
   </details>`;
@@ -700,7 +710,7 @@ function renderPending(session) {
   if (pending) {
     const input = pending.text ? chatArticle(session, { role: 'user', text: pending.text }) : '';
     const content = pending.streamText
-      ? dialogueText(pending.streamText) : pending.text ? '正在生成回复…' : '正在重新生成回复…';
+      ? dialogueText(pending.streamText) : pending.continuation ? '正在续写…' : pending.text ? '正在生成回复…' : '正在重新生成回复…';
     return `${input}<article class="message assistant" role="status"><small>${speaker}</small><div class="message-content" id="streaming-reply">${content}</div></article>`;
   }
   const saved = session.recovery;
@@ -822,6 +832,8 @@ function chatPage() {
   const userStyle = bubbleStyle(theme?.userBubble || data.general?.userBubble);
   const themeStyleAttr = themeInlineStyle(theme);
   const pending = generation?.id === session.id ? generation : null;
+  const count = session.messages.length;
+  const hasTurn = session.messages[count - 1]?.role === 'assistant' && session.messages[count - 2]?.role === 'user';
   const loreEntries = (character?.lorebook ?? []).filter(e => e.enabled !== false);
   const recentRounds = data.general?.recentRounds ?? 4;
   const covered = session.summaryCoveredMessages ?? 0;
@@ -843,7 +855,11 @@ function chatPage() {
             ${instructionOptions.map(name => `<button type="button" role="menuitem" data-action="instruction-insert" data-id="${escape(name)}">${escape(name)}：</button>`).join('')}
           </div>
           <div class="composer-controls">
-            <span>${!active ? '草稿保存在本地' : 'Enter 发送 · Shift + Enter 换行'}</span>
+            <div class="turn-controls">
+              ${hasTurn ? `<button type="button" data-action="message-continue" title="续写末条回复（Continue）" ${!active || generation || session.recovery ? 'disabled' : ''}>续写</button>
+                <button type="button" data-action="message-rewind" data-id="${count - 2}" ${pending || session.recovery ? 'disabled' : ''}>删除末轮</button>` : ''}
+              <span>${!active ? '草稿保存在本地' : 'Enter 发送 · Shift + Enter 换行'}</span>
+            </div>
             <button type="button" class="tools-toggle" data-action="tools-toggle" aria-label="对话工具" aria-expanded="false" aria-controls="chat-tools">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M6.5 12h11M12 6.5v11"/></svg>
             </button>
@@ -1404,15 +1420,20 @@ function messageMenu(index) {
   const replyIndex = message?.role === 'user' ? index + 1 : index;
   const canRegenerate = session.messages[replyIndex]?.role === 'assistant' && session.messages[replyIndex - 1]?.role === 'user';
   const earlier = replyIndex < session.messages.length - 1;
+  const end = earlier ? (message?.role === 'user' ? index : index + 1) : session.messages.length - 2;
+  const canRewind = canRegenerate || (index === -1 && session.messages.length > 0);
   const active = chatProfile(session);
   openDialog(`<div><h2>消息操作</h2><div class="actions">
     <button data-action="message-art" data-id="${index}">生成插画</button>
+    ${canRegenerate && !earlier ? `<button data-action="message-continue" ${generation || !active || session.recovery ? 'disabled' : ''}>续写</button>` : ''}
     ${canRegenerate ? `<button data-action="message-regenerate" data-id="${replyIndex}" ${generation || !active ? 'disabled' : ''}>${earlier ? '分出新对话并重新生成' : '重新生成'}</button>` : ''}
     ${canRegenerate ? `<button data-action="message-rewrite" data-id="${replyIndex}" ${generation || !active ? 'disabled' : ''}>定向重新生成</button>` : ''}
     ${canRegenerate && message?.role === 'user' ? `<button data-action="message-edit" data-id="${index}" ${generation || !active ? 'disabled' : ''}>编辑并重试</button>` : ''}
-    <button data-action="message-branch" data-id="${index}">分出新对话</button></div>
+    <button data-action="message-branch" data-id="${index}">分出新对话</button>
+    ${canRewind ? `<button data-action="message-rewind" data-id="${end}"
+      ${generation?.id === session.id || session.recovery ? 'disabled' : ''}>${!earlier ? '删除末轮' : message?.role === 'user' ? '回退到本轮之前' : '回退到这里'}</button>` : ''}</div>
     ${canRegenerate && !active ? '<p class="muted">启用模型后可重新生成回复。</p>' : ''}
-    ${message?.role === 'user' ? '<p class="muted">这条消息将作为新对话的草稿。</p>' : ''}
+    ${message?.role === 'user' ? '<p class="muted">分出新对话时，这条消息将作为新对话的草稿。</p>' : ''}
     <footer><button data-action="dialog-close">取消</button></footer></div>`);
 }
 
@@ -1440,7 +1461,7 @@ function chatOptionFields(options = {}, inherit = false) {
   return `<fieldset class="chat-options"><legend>${inherit ? '本次对话设置' : '对话默认设置'}</legend>
     ${Object.keys(chatOptionLabels).map(select).join('')}
     <small class="effort-hint"></small>
-    <small>回复统计显示首字耗时、缓存命中率和用量。隐藏后仍计入模型配置，缺少回传数据时显示「—」。</small>
+    <small>回复统计显示实际输入、输出、缓存命中和耗时。隐藏后仍可在记忆管理查看末轮用量。缺少回传数据时显示「—」。</small>
   </fieldset>
   ${group('叙事风格与长度', `
     ${['style','lengthMode'].map(select).join('')}
@@ -2570,7 +2591,7 @@ async function recover(action) {
     if (page === 'chat' && sessionId === id) updateChat(action === 'keep');
     return;
   }
-  const pending = { id, streamText: action === 'continue' ? saved.text : '',
+  const pending = { id, continuation: saved.continuation, streamText: action === 'continue' && !saved.continuation ? saved.text : '',
     text: saved.replyIndex === undefined ? saved.input : undefined };
   generation = pending;
   failedReply = null;
@@ -2928,6 +2949,51 @@ const actions = {
     go('chat');
   },
   'session-delete': id => confirmDelete('这段会话及其草稿将从本机删除。', 'session-remove', id),
+  'message-continue': async () => {
+    if (generation) return;
+    if (editor.open) editor.close();
+    const pending = { id: sessionId, continuation: true };
+    generation = pending;
+    failedReply = null;
+    updateChat();
+    view.querySelector('.jump-latest')?.click();
+    try {
+      await call('continueReply', pending.id);
+    } catch (error) {
+      if (generation === pending) generation = null;
+      if (page === 'chat') updateChat();
+      throw error;
+    }
+  },
+  'message-rewind': value => {
+    const session = data.sessions.find(item => item.id === sessionId);
+    const end = Number(value);
+    const count = session.messages.length;
+    const rounds = (count - end) / 2;
+    const target = end ? `保留前 ${end / 2} 轮，` : '';
+    const first = Array.from(session.messages[end].text);
+    const preview = first.slice(0, 40).join('') + (first.length > 40 ? '…' : '');
+    confirmDelete(`${target}从「${preview}」开始删除最后 ${rounds} 轮问答及其所有候选回复。草稿保留，记忆回退到此前的记录。删除后无法撤销。`,
+      'message-rewind-confirm', session.id);
+    const confirm = editor.querySelector('[data-action="message-rewind-confirm"]');
+    confirm.dataset.end = end;
+    confirm.dataset.count = count;
+  },
+  'message-rewind-confirm': async (id, button) => {
+    button.disabled = true;
+    try {
+      await call('rewindSession', id, Number(button.dataset.end), Number(button.dataset.count));
+      if (failedReply?.id === id) failedReply = null;
+      await refresh();
+      if (editor.contains(button)) editor.close();
+      if (page === 'chat' && sessionId === id) {
+        stopSpeech();
+        render();
+        view.querySelector('.jump-latest')?.click();
+        flash('已回退，草稿已保留');
+      }
+    } finally { button.disabled = false; }
+  },
   'message-branch': async (index, button) => {
     button.disabled = true;
     try {
