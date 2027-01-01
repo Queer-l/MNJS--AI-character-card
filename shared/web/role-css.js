@@ -69,26 +69,31 @@
     return preset ? {customCss:preset.css} : null;
   }
   function scoped(rules, scope) {
-    const area = scope==='town' ? 'town' : 'chat';
+    const areas = scope==='town' ? ['town'] : scope==='chat' ? ['chat'] : ['chat','town'];
     return rules.map(({targets,body})=>{
-      const selectors = targets.filter(t=>t[area]).map(t=>scopes[scope]+' '+t[area]);
+      const selectors = areas.flatMap(area=>targets.filter(target=>target[area]).map(target=>scopes[scope]+' '+target[area]));
       return selectors.length ? selectors.join(',')+'{'+body+'}' : '';
     }).join('\n');
   }
   function apply(host,theme,scope) {
-    host.querySelector('style[data-role-css]')?.remove();
-    if (!theme?.customCss || theme.cssEnabled===false) return '';
+    const previous = host.querySelector('style[data-role-css]');
     try {
-      const rules = compile(theme.customCss,(name,value)=>CSS.supports(name,value));
+      const rules = theme?.customCss && theme.cssEnabled!==false
+        ? compile(theme.customCss,(name,value)=>CSS.supports(name,value)) : [];
       const css = scoped(rules,scope);
+      const story = host.querySelector('[data-story-preview]');
+      if (story) story.hidden = !rules.some(rule=>rule.targets.some(target=>target.town?.startsWith('.story-') && !target.chat));
       if (css) {
-        const style = document.createElement('style');
+        const style = previous || document.createElement('style');
         style.dataset.roleCss = scope;
         style.textContent = css;
-        host.append(style);
-      }
+        if (!previous) host.append(style);
+      } else previous?.remove();
       return '';
-    } catch (error) { return error.message; }
+    } catch (error) {
+      if (scope!=='preview') previous?.remove();
+      return error.message;
+    }
   }
   const api = {apply,compile,scoped,resolve,example,limit};
   if (typeof module !== 'undefined') module.exports = api;

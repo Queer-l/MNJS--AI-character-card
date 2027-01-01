@@ -7,8 +7,8 @@ window.mnjsTown = (() => {
   'use strict';
   const map = window.townMap;
   const speeds = [1, 2, 4, 8];
-  let dialog, panel, shop, fishing, farm, games, bulletin, table, leaveHome;
-  const gameTitle=name=>map.gameHouses.find(h=>h.door.name===name)?.title;
+  let dialog, panel, shop, fishing, farm, games, command, bulletin, table, leaveHome;
+  const gameTitle=name=>name===map.commandDoor.name?'5v5 爆破':map.gameHouses.find(h=>h.door.name===name)?.title;
   const icon = path => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${path}"/></svg>`;
   const pin = icon('M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0 M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0');
   const pause = icon('M9 6v12M15 6v12'), play = icon('M7 5l11 7-11 7z');
@@ -64,7 +64,7 @@ window.mnjsTown = (() => {
       <button class="town-panel town-status" hidden data-town="stop"></button>
       <dialog class="town-guide" aria-label="小镇地图">
         <header><b>溪木镇</b><span>选择地点自动前往</span><button data-town="close" aria-label="关闭地图">×</button></header>
-        <canvas width="1024" height="768" aria-label="小镇全图，红点表示当前位置"></canvas>
+        <canvas width="${map.width*16}" height="${map.height*16}" aria-label="小镇全图，红点表示当前位置"></canvas>
         <div>${map.places.map((p,i)=>`<button data-place="${i}">${p.name}${gameTitle(p.name)?'<small>'+gameTitle(p.name)+'</small>':map.fishingSpot(p)?'<small>钓鱼</small>':''}</button>`).join('')}</div>
       </dialog>
       <dialog class="town-desk" aria-label="大世界管理"></dialog>
@@ -76,9 +76,11 @@ window.mnjsTown = (() => {
       <dialog class="town-fishing" aria-label="钓鱼"></dialog>
       <dialog class="town-farm" aria-label="风谷农场"></dialog>
       <dialog class="town-games"></dialog>
+      <dialog class="pc-game" aria-label="战术小屋 · 5v5 爆破"></dialog>
     </section>`;
   }
   function closeMap() {
+    if(command?.close()) return true;
     if(table?.close()) return true;
     if(bulletin?.close()) return true;
     if(games?.close()) return true;
@@ -163,6 +165,7 @@ window.mnjsTown = (() => {
     fishing=window.createTownFishing(controlsContext,shop);
     farm=window.createTownFarm(controlsContext,shop,navigate);
     games=window.createTownGames(controlsContext);
+    command=window.createPixelCommand(controlsContext);
     function foldTools(collapsed) {
       const toggle=button('fold');
       shortcuts.hidden=collapsed;
@@ -189,7 +192,11 @@ window.mnjsTown = (() => {
     }
     function enterHome() {
       if(paused || home.walker || walker.walking || !home.near()) return;
-      walker.stop();life.cancelTrack();home.enter();syncRoom();life.persist();
+      walker.stop();life.cancelTrack();
+      if(home.near()===map.commandDoor) {
+        visit=null;resetInput();life.persist();command.show();return;
+      }
+      home.enter();syncRoom();life.persist();
     }
     leaveHome=()=>{
       if(!home.walker) return false;
@@ -749,7 +756,7 @@ window.mnjsTown = (() => {
     const held=(a,b)=>Number(keys.has(a)||keys.has(b));
     function tick(now) {
       frame=requestAnimationFrame(tick);
-      if (dialog.open || table.open || bulletin.open || (shop.open&&!shop.live) || fishing.open || farm.open || games.open || document.hidden || !width || !height) { last=undefined; return; }
+      if (dialog.open || command.open || table.open || bulletin.open || (shop.open&&!shop.live) || fishing.open || farm.open || games.open || document.hidden || !width || !height) { last=undefined; return; }
       panel.tick();
       if(panel.open){last=undefined;return;}
       const dt=last===undefined?0:Math.min(.1,(now-last)/1000);
@@ -776,6 +783,7 @@ window.mnjsTown = (() => {
       cancelAnimationFrame(frame);
       releaseStick();
       fishing.dispose();
+      command.dispose();command=null;
       games.dispose(); games=null;bulletin=null;table=null;
       life.endCircle();
       life.close();

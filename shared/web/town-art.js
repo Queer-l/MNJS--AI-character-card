@@ -120,7 +120,7 @@ window.createTownArt = function (map) {
     ['#35563d','#628036','#94ae36','#c7cf40','#f4e366'],
     ['#714952','#bd6360','#e98579','#ffa597','#ffcab2']
   ];
-  function canopy(x,y,w,h,p) {
+  function drawTreeCrown(x,y,w,h,p) {
     oval(x,y,w,h,p[0]);
     oval(x,y-2,w-1,h-1,p[1]);
     for (let i=0;i<28;i++) {
@@ -148,8 +148,8 @@ window.createTownArt = function (map) {
         }
       }
     } else {
-      canopy(0,-19,17,12,palette);
-      canopy(-2,-30,13,10,palette);
+      drawTreeCrown(0,-19,17,12,palette);
+      drawTreeCrown(-2,-30,13,10,palette);
       if (variant===0) for (const [x,y] of [[-8,-28],[8,-20],[-4,-14]]) {
         oval(x,y,2,2,'#bd4840'); box(x-1,y-1,2,1,'#ff9656');
       }
@@ -184,6 +184,7 @@ window.createTownArt = function (map) {
     }
   }
   const roofs = {
+    command:['#263442','#31495a','#476873','#86a498'],
     tavern:['#522736','#852e43','#ae4153','#ec8255'],
     bread:['#803b32','#bb4632','#e35f36','#ff9950'],
     coffee:['#205354','#217477','#389993','#76c5a6'],
@@ -250,6 +251,15 @@ window.createTownArt = function (map) {
       box(1,-56,6,7,dark);box(1,-54,4,3,'#ffe8ad');
       box(-5,-58,9,11,dark);box(-4,-56,7,8,'#e08a34');box(-2,-55,2,6,'#ffd76c');
       for(const x of [-4,-1,1]) oval(x,-57,2,2,'#fffad8');
+    } else if (style==='command') {
+      bullseye(0,-53);
+      box(-36,-87,2,12,timber);box(-34,-86,13,7,'#ee6239');box(-32,-85,6,3,'#fff0bc');
+      for(const d of [-1,1]) {
+        const x=d*47;
+        box(x-6,-38,12,23,dark);
+        box(x-5,-37,10,20,d===1?'#267da4':'#e96035');
+        for(let i=-4;i<=4;i++) box(x+i,-27-Math.abs(i),1,3,'#ffebae');
+      }
     } else if (style==='library') {
       box(0,-60,1,8,dark); box(0,-53,5,1,dark);
     } else {
@@ -265,6 +275,14 @@ window.createTownArt = function (map) {
     } else {
       box(-17,-34,34,6,timber); box(-16,-34,32,3,colors[2]);
     }
+  }
+  function bullseye(x,y) {
+    for(const [r,c] of [[9,'#522e34'],[7,'#fff4cb'],[6,'#e44f34'],[4,'#fff4cb'],[2,'#e44f34']]) oval(x,y,r,r,c);
+  }
+  function target() {
+    oval(0,2,9,2,shade);
+    for(let i=0;i<10;i++) for(const d of [-1,1]) box(d*Math.floor(i/2)-1,i-8,3,2,timber);
+    bullseye(0,-14);
   }
   function fountain() {
     oval(1,6,27,16,shade);
@@ -283,7 +301,7 @@ window.createTownArt = function (map) {
     if (sprites.has(key)) continue;
     const canvas = sheet(128,112);
     ctx.translate(64,88);
-    ({ tree, house, lamp, bench, fence, flowers, fountain })[object.type](object.style ?? object.variant);
+    ({ tree, house, lamp, bench, fence, flowers, fountain, target })[object.type](object.style ?? object.variant);
     sprites.set(key,canvas);
   }
   const colors={
@@ -333,7 +351,7 @@ window.createTownArt = function (map) {
     ctx.restore();
   }
   // 伞柄偏到手边，伞沿只覆盖发顶，保留角色的脸和表情。
-  function canopy(light,base,shade) {
+  function makeUmbrellaSprite(light,base,shade) {
     const sprite=sheet(33,37), edge='#392d46';
     box(23,11,2,23,edge);box(23,14,1,17,'#fff2bd');
     box(21,34,4,2,edge);box(20,32,2,3,edge);
@@ -351,8 +369,8 @@ window.createTownArt = function (map) {
     return sprite;
   }
   const umbrellas=[
-    canopy('#fff49e','#ffbe39','#e97a28'),canopy('#ffb497','#ff7669','#c13f5f'),
-    canopy('#a2ffdf','#46cbb8','#208493'),canopy('#e4c2ff','#b496f2','#7553ad')
+    makeUmbrellaSprite('#fff49e','#ffbe39','#e97a28'),makeUmbrellaSprite('#ffb497','#ff7669','#c13f5f'),
+    makeUmbrellaSprite('#a2ffdf','#46cbb8','#208493'),makeUmbrellaSprite('#e4c2ff','#b496f2','#7553ad')
   ];
   function umbrella(c,id) {
     c.drawImage(umbrellas[id==='player'?0:1+id.charCodeAt(0)%3],-16,-39);

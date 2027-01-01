@@ -1,4 +1,5 @@
 import { objectSchema, requestStructuredOutput } from './model-output.mjs';
+import { pixelRequest } from './pixel-tactics.mjs';
 import { fromBase64, isPng } from './formats.mjs';
 import { matchLorebook } from './narrative.mjs';
 import { marketView, readMarket, tradeMarket } from './town-market.mjs';
@@ -25,12 +26,12 @@ const text = (v,n=300) => typeof v === 'string' ? v.trim().slice(0,n) : '';
 const number = (x,a,b,d) => Number.isFinite(x) ? Math.min(b,Math.max(a,Math.floor(x))) : d;
 const id = v => text(v,100);
 const array = v => Array.isArray(v) ? v : [];
-const point = p => ({ x:number(p?.x,0,63,29), y:number(p?.y,0,47,24) });
+const point = p => ({ x:number(p?.x,0,83,29), y:number(p?.y,0,47,24) });
 const social = ['talk','invite','accept','decline','argue','reconcile'];
 const actions = ['move','rest','game',...social];
 const gameRooms = {'松林木屋':'狼人杀','钟楼书屋':'谁是卧底'};
 const buildings=['麦香面包坊','青叶咖啡馆','我的小屋','花间杂货铺','风谷农舍','钟楼书屋','松林木屋','河畔民居','琥珀酒馆'];
-const places = ['喷泉广场',...buildings,'东木桥','南岸湖畔','松林花园','西林塘','风谷农场'];
+const places = ['喷泉广场',...buildings,'东木桥','南岸湖畔','松林花园','西林塘','风谷农场','战术小屋'];
 
 const fishSpecies=[
   ['minnow','银白条','全水域',0,4,'爱追着水面的碎光游，出水时像一小片银叶。'],
@@ -507,7 +508,7 @@ export function registerTown(handle,{store,modelRequest,townMap}) {
       job.request?.cancel?.();
     }
   });
-  async function requestTown(snap,w,roleId,{system,payload,strategy,maxTokens},onStart) {
+  async function requestTown(snap,w,roleId,{system,payload,strategy,maxTokens,timeout=90000},onStart) {
     const worldId=w.id;
     const key=JSON.stringify([worldId,roleId]);
     if (pending.has(key) || [...pending.values()].filter(j=>j.world===worldId).length>=w.parallel) throw new Error('居民正在思考，请稍后再试');
@@ -522,13 +523,29 @@ export function registerTown(handle,{store,modelRequest,townMap}) {
     try {
       onStart?.(now);
       return await requestStructuredOutput({
-        modelRequest, repair:false, timeout:90000, onRequest:request=>{job.request=request;},
+        modelRequest, repair:false, timeout, onRequest:request=>{job.request=request;},
         strategy,cancelled:()=>job.cancelled,
         payload:{...profile,stream:roleId!==null,temperature:snap.general.temperature,topP:snap.general.topP,maxTokens,
           system,messages:[{role:'user',text:JSON.stringify(payload)}]}
       });
     } finally {pending.delete(key);}
   }
+  handle('pixelTactics',async (worldId,profileId,token,input)=>{
+    const snap=store.snapshot(),w=snap.towns?.find(t=>t.id===worldId);
+    if(!w||!profileId||profileId!==(w.profileId||snap.activeId)||!/^pixel-[\da-f-]{36}$/i.test(token))
+      throw Error('战术模型配置已变化');
+    const request=pixelRequest(input,snap.roles);
+    let started;
+    try {
+      const plan=await requestTown(snap,w,token,request,time=>{started=time;});
+      return {plan,started};
+    } catch(error) {
+      const message=String(error?.message||'');
+      const reason=started?'模型超时或响应异常':message.includes('上限')?'已达请求上限':
+        message.includes('思考')?'模型忙碌':'配置不可用';
+      return {reason,started};
+    }
+  });
   handle('townDecision',async (worldId,roleId,trigger)=>{
     const snap=store.snapshot();
     const w=snap.towns?.find(v=>v.id===worldId);

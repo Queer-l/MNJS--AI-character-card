@@ -11,6 +11,7 @@ for (const name of ['launch.js', 'reading.js', 'dialogue.js', 'role-css.js', 'ar
   'town-fishing.js', 'town-fishing.css', 'town-table.js', 'town-table.css',
   'town-farm.js', 'town-farm.css',
   'town-games.js', 'town-games.css',
+  'pixel-match.js', 'pixel-field.js', 'pixel-command.js', 'pixel-command.css',
   'battle-meadow.png', 'style.css', 'mnjs-icon.svg', 'bgm', 'presets', 'plugins/games', 'plugins/images']) {
   fs.cpSync(path.join(shared, 'web', name), path.join(web, name), { recursive: true });
 }

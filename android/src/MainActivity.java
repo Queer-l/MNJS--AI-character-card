@@ -77,9 +77,10 @@ public final class MainActivity extends Activity {
                         }
                         String mime = switch (path) {
                             case "/index.html" -> "text/html";
-                            case "/style.css", "/mobile.css", "/town.css", "/town-story.css", "/town-shop.css", "/town-fishing.css", "/town-farm.css", "/town-games.css", "/town-table.css" -> "text/css";
+                            case "/style.css", "/mobile.css", "/town.css", "/town-story.css", "/town-shop.css", "/town-fishing.css", "/town-farm.css", "/town-games.css", "/town-table.css", "/pixel-command.css" -> "text/css";
                             case "/launch.js", "/reading.js", "/dialogue.js", "/role-css.js", "/art-pixels.js", "/art-ui.js", "/ui.js", "/platform.mjs",
                                  "/town-map.js", "/town-art.js", "/town-home.js", "/town-activities.js", "/town-table.js", "/town-games.js", "/town.js",
+                                 "/pixel-match.js", "/pixel-field.js", "/pixel-command.js",
                                  "/town-pixels.js", "/town-life.js", "/town-story.js", "/town-panel.js", "/town-market.js", "/town-shop.js", "/town-fishing.js", "/town-farm.js",
                                  "/plugins/games/roulette-tree.js",
                                  "/plugins/games/roulette-ui.js", "/plugins/games/werewolf-ui.js",

@@ -1,7 +1,7 @@
 // 地图坐标使用格子中心。绘制、键盘行走与寻路共享同一份地形和障碍物。
 (function () {
   'use strict';
-  const width = 64, height = 48;
+  const width = 84, height = 48;
   const spawn = { x: 29, y: 24 };
   const index = (x, y) => y * width + x;
   const inside = (x, y) => x >= 0 && y >= 0 && x < width && y < height;
@@ -82,7 +82,7 @@
   // 固定种子生成林带，保留通往门口、桥梁与湖边的小径。
   let seed = 452;
   const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  for (let y = 0; y < height; y++) for (let x = y % 2; x < width; x += 2) {
+  for (let y = 0; y < height; y++) for (let x = y % 2; x < 64; x += 2) {
     if (tile(x,y) !== 'grass' || (x > 1 && x < 62 && y > 1 && y < 46 && !clear(x,y))) continue;
     const edge = x < 4 || y < 4 || x > 59 || y > 43;
     const grove = x < 8 || x > 49 || y < 9 || y > 38;
@@ -100,12 +100,37 @@
   houses.push([39,10,'琥珀酒馆','tavern']);
   add('house',39,10,3,4,{name:'琥珀酒馆',style:'tavern'});
   for(let x=38;x<=40;x++) tiles[index(x,11)]='path';
+  // 单独扩展东侧，旧林带保留原来的随机序列，只移除新路上的树。
+  const commandDoor={x:71,y:19,name:'战术小屋'};
+  houses.push([71,18,commandDoor.name,'command']);
+  for(let i=objects.length-1;i>=0;i--) {
+    const o=objects[i];
+    if(o.type==='tree' && o.x>=58 && o.y>=20 && o.y<=24) {
+      blocked.delete(index(o.x,o.y));
+      objects.splice(i,1);
+    }
+  }
+  for(let x=58;x<=80;x++) for(let y=21;y<=23;y++) tiles[index(x,y)]='path';
+  for(let x=70;x<=72;x++) for(let y=19;y<=20;y++) tiles[index(x,y)]='path';
+  for(let y=0;y<height;y++) for(let x=64+y%2;x<width;x+=2) {
+    if(x<81 && y>3 && y<44 && ((y>=12 && y<=27 && x<=78) || random()>.28)) continue;
+    if(tile(x,y)==='grass') add('tree',x,y,0,1,{variant:Math.floor(random()*5)});
+  }
+  add('house',71,18,3,4,{name:commandDoor.name,style:'command'});
+  for(const d of [-1,1]) {
+    add('target',71+d*2,20);
+    add('lamp',71+d*4,20);
+    add('flowers',71+d*4,18);
+    add('bench',71+d*4,25,1);
+    for(let i=5;i<=7;i++) add('fence',71+d*i,20);
+  }
   objects.sort((a,b) => a.y - b.y);
   // 复用已有的岸边空地，不改变旧世界按种子生成的林带。
   places.push({x:10,y:36,name:'西林塘'});
   const farmGate={x:19,y:10,name:'风谷农场'};
   places.push(farmGate);
   places.push({x:39,y:11,name:'琥珀酒馆'});
+  places.push(commandDoor);
   function nearFarm({x,y}) {
     return clear(x,y) && directions.some(([dx,dy])=>tile(x+dx,y+dy)==='crops');
   }
@@ -252,7 +277,7 @@
     if(['invite','accept'].includes(action)&&['我的小屋','河畔民居'].includes(place)) return false;
     return !/恋人|情侣|爱人|结婚|我爱你|谈恋爱|表白|男朋友|女朋友|约会|来我家|去你家|到你家|去你那儿做客|拜访你|给你送|送给你|送你(?!回|到|去|上|下|一程)|给你的礼物|这份礼物给你/.test(line);
   }
-  const api = { climates,isRain,weatherAt,allowsPeerStep,stray,doors,buildingAt,calendar,festivals,services,ambitions,ambition,width, height, spawn, places, tile, objects, clear, canStep, route, createWalker, fishingSpot, farmGate, nearFarm, gameHouses, gameAt };
+  const api = { commandDoor,climates,isRain,weatherAt,allowsPeerStep,stray,doors,buildingAt,calendar,festivals,services,ambitions,ambition,width, height, spawn, places, tile, objects, clear, canStep, route, createWalker, fishingSpot, farmGate, nearFarm, gameHouses, gameAt };
   if (typeof module !== 'undefined') module.exports = api;
   else window.townMap = api;
 })();

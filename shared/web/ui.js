@@ -398,6 +398,7 @@ function render({ resetScroll = false } = {}) {
   }
   if (page === 'studio') art.syncBusy();
   if (pageScroll) view.querySelector('.page-content').scrollTop = pageScroll;
+  observeRoleCovers();
   const profileList = view.querySelector('.profile-list');
   if (page === 'mine' && profileList) profileList.scrollTop = profileScroll;
   if (page === 'novel') reading.chapter(view.querySelector('.chapter-content'), readingBook.id, chapterIndex);
@@ -410,16 +411,18 @@ function scrollChat() {
   if (messages) messages.scrollTop = messages.scrollHeight;
 }
 
-function roleImage(asset, className) {
+function roleImage(asset, className, lazy = false) {
   if (!asset?.key) return '';
   const url = asset.key.startsWith('preset:')
     ? `presets/${asset.key.slice(7)}`
     : (desktop.roleImageUrl?.(asset.key) ?? `role-image://local/${encodeURIComponent(asset.key)}`);
-  return `<img class="${className}" src="${escape(url)}" alt="">`;
+  const attributes = lazy ? 'loading="lazy" decoding="async"' : '';
+  const source = lazy && typeof IntersectionObserver !== 'undefined' ? 'data-src' : 'src';
+  return `<img class="${className}" ${attributes} ${source}="${escape(url)}" alt="">`;
 }
 
-function portrait(role) {
-  return `<span class="portrait">${roleImage(role?.cover, 'portrait-image') || `<span aria-hidden="true">${escape(Array.from(role?.name || '聊')[0])}</span>`}</span>`;
+function portrait(role, lazy = false) {
+  return `<span class="portrait">${roleImage(role?.cover, 'portrait-image', lazy) || `<span aria-hidden="true">${escape(Array.from(role?.name || '聊')[0])}</span>`}</span>`;
 }
 
 function sessionTitle(session) {
@@ -493,6 +496,50 @@ function tagPressed(tag) {
   return tag ? selectedRoleTags.has(tag) : selectedRoleTags.size === 0;
 }
 
+const rolesPerPage = 10;
+let rolePageNumber = 1;
+let coverObserver;
+
+function observeRoleCovers() {
+  coverObserver?.disconnect();
+  coverObserver = null;
+  if (page !== 'roles') return;
+  const images = view.querySelectorAll('.role-grid img[data-src]');
+  if (!images.length) return;
+  coverObserver = new IntersectionObserver((entries, observer) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting || !entry.target.isConnected || !entry.target.dataset.src) continue;
+      const image = entry.target;
+      observer.unobserve(image);
+      image.src = image.dataset.src;
+      delete image.dataset.src;
+    }
+  }, { root: view.querySelector('.page-content'), rootMargin: '160px 0px' });
+  for (const image of images) coverObserver.observe(image);
+}
+
+function showRolePage(number) {
+  if (page !== 'roles' || !Number.isSafeInteger(number)) return;
+  rolePageNumber = number;
+  view.querySelector('#list-results').innerHTML = roleList();
+  view.querySelector('.page-content').scrollTop = 0;
+  observeRoleCovers();
+}
+
+function rolePager(total, pages) {
+  if (pages < 2) return '';
+  const link = (label, number) => `<button type="button" data-action="role-page" data-id="${number}"
+    ${number === rolePageNumber || number < 1 || number > pages ? 'disabled' : ''}>${label}</button>`;
+  return `<nav class="role-pagination" aria-label="角色卡分页">
+    <span role="status">共 ${total} 张 · 第 ${rolePageNumber} / ${pages} 页</span>
+    <div>${link('首页',1)}${link('上一页',rolePageNumber-1)}${link('下一页',rolePageNumber+1)}${link('尾页',pages)}</div>
+    <form class="role-page-jump">
+      <input type="number" name="pageNumber" aria-label="跳转页码" inputmode="numeric" required min="1" max="${pages}" value="${rolePageNumber}">
+      <button type="submit">跳转</button>
+    </form>
+  </nav>`;
+}
+
 function rolesPage() {
   const tagCounts = new Map();
   for (const role of data.roles) {
@@ -506,8 +553,9 @@ function rolesPage() {
     ${tags.length ? `<div class="tag-filter-bar" id="role-tags" role="group" aria-label="标签筛选" ${roleTagsCollapsed ? 'hidden' : ''}>
       ${['', ...tags].map(t => `<button class="tag-pill" aria-pressed="${tagPressed(t)}" data-action="role-tag" data-id="${escape(t)}">${escape(t || '全部')}</button>`).join('')}
     </div>` : ''}`;
-  return pageLayout(`<div><h1>角色卡</h1><p class="muted">点击角色卡片查看详情或开启沉浸式对话</p></div>`,
-    `<div id="list-results">${roleList()}</div>`, { tools });
+  return pageLayout(`<div><h1>角色卡</h1><p class="muted">点击角色卡片查看详情或开启沉浸式对话</p></div>
+    <img class="roles-logo" src="mnjs-icon.svg" width="56" height="56" alt="MNJS">`,
+    `<div id="list-results">${roleList()}</div>`, { headerClass: 'roles-header', tools });
 }
 
 function roleList() {
@@ -516,12 +564,16 @@ function roleList() {
     requiredTags.every(tag => role.tags?.includes(tag)) &&
     matchesList(role, [role.name, role.description, role.prompt, role.greeting, ...(role.tags ?? [])])
   );
-  return roles.length ? `<div class="role-grid">${roles.sort(pinnedFirst).map(role => {
+  const pages = Math.ceil(roles.length / rolesPerPage);
+  rolePageNumber = Math.max(1, Math.min(rolePageNumber, pages));
+  const offset = (rolePageNumber - 1) * rolesPerPage;
+  const visible = roles.sort(pinnedFirst).slice(offset, offset + rolesPerPage);
+  return roles.length ? `<div class="role-grid">${visible.map(role => {
     const bgmLabel = role.music?.name || (role.defaultMusic !== 'none' ? (defaultMusicLabels[role.defaultMusic ?? 'mist'] || '').replace(/^默认 · /, '') : '');
     const firstTag = role.tags?.[0];
     return `
       <button class="role-card poster-card" data-action="role-open" data-id="${escape(role.id)}">
-        ${portrait(role)}
+        ${portrait(role, true)}
         <span class="poster-top">
           ${firstTag ? `<span class="poster-tag">${escape(firstTag)}</span>` : '<span></span>'}
           <span class="poster-marks">${role.pinned ? '<span class="poster-mark pin">置顶</span>' : ''}${role.favorite ? '<span class="poster-mark fav">★</span>' : ''}</span>
@@ -531,7 +583,7 @@ function roleList() {
           <span>${escape(role.description || '查看角色介绍与开场白')}</span>
         </span>
       </button>`;
-  }).join('')}</div>` : `<div class="empty">${data.roles.length ? '没有符合条件的角色卡' : '还没有角色卡。<button data-page="plaza">前往应用广场</button>'}</div>`;
+  }).join('')}</div>${rolePager(roles.length, pages)}` : `<div class="empty">${data.roles.length ? '没有符合条件的角色卡' : '还没有角色卡。<button data-page="plaza">前往应用广场</button>'}</div>`;
 }
 
 function roleSearchTerms(id) {
@@ -1168,7 +1220,7 @@ function cssHelp() {
   <summary>查看可用选择器和属性</summary>
   <p><code>.assistant</code> 角色气泡　<code>.user</code> 用户气泡　<code>.message-content</code> 双方气泡　<code>.assistant small</code> 角色名　<code>.user small</code> 用户名</p>
   <p><code>.semantic-speech</code> 台词　<code>.semantic-action</code> 动作　<code>.semantic-thought</code> 心声　<code>.semantic-scenery</code> 环境　<code>.semantic-scene</code> 转场　<code>.semantic-event</code> 事件</p>
-  <p>大世界交谈可单独设置 <code>.story-box</code> 对话框和 <code>.story-line</code> 正文，效果在镇上查看。</p>
+  <p>使用 <code>.story-box</code> 或 <code>.story-line</code> 时，会同时预览大世界对话框和正文。</p>
   <p>支持颜色、渐变、边框、圆角、阴影、字体、间距和对齐。专属 CSS 优先于预设，不支持外部资源、定位或全局规则。</p>
 </details>`;
 }
@@ -1176,8 +1228,9 @@ function cssHelp() {
 function bubblePreview(previewClass, speaker='角色', theme={}) {
   const previewStyle = themeInlineStyle(theme);
   return `<div class="bubble-preview ${previewClass}" aria-label="对话样式预览" data-assistant-bubble="${bubbleStyle(theme.assistantBubble || data.general?.assistantBubble)}" data-user-bubble="${bubbleStyle(theme.userBubble || data.general?.userBubble)}" ${previewStyle ? `style="${previewStyle}"` : ''}>
-  <article class="message assistant"><small>${escape(speaker)}</small><div class="message-content">${dialogueText('她推开窗。\n“听，雨停了。”\n（终于可以出门了。）')}</div></article>
+  <article class="message assistant"><small>${escape(speaker)}</small><div class="message-content">${dialogueText('次日清晨。\n窗外，雨停了。\n她推开窗。“一起走吧。”\n（终于可以出门了。）\n【事件】收到邀请')}</div></article>
   <article class="message user"><small>你</small><div class="message-content">一起出去走走吧。</div></article>
+  <div data-story-preview hidden><small>大世界交谈</small><div class="story-box"><div class="story-line">${dialogueText('“去湖边看看吧。”')}</div></div></div>
 </div>`;
 }
 
@@ -1250,12 +1303,14 @@ function cssPresetEditor(source,copy=false) {
   openDialog(`<form data-form="css-preset" data-id="${editing ? escape(source.id) : ''}">
     <h2>${editing?'编辑对话样式':copy?'另存为新样式':'新建对话样式'}</h2>
     <label>样式名称<input name="name" required maxlength="40" placeholder="给这套样式起个名字" value="${escape(name)}"></label>
+    <div class="css-workspace">
     <div class="role-css-editor">
       <label>对话 CSS<textarea name="css" rows="7" required maxlength="${window.mnjsRoleCss.limit}" spellcheck="false" autocapitalize="off">${escape(source?.css ?? window.mnjsRoleCss.example)}</textarea></label>
       ${cssHelp()}
+      <div class="form-error" role="alert"></div>
     </div>
-    <div class="form-error" role="alert"></div>
     ${bubblePreview('role-bubble-preview')}
+    </div>
     <footer><button type="button" data-action="dialog-close">取消</button>
       <button type="submit" value="save">保存</button><button type="submit" class="primary" value="use">保存并设为默认</button></footer>
   </form>`);
@@ -1263,7 +1318,7 @@ function cssPresetEditor(source,copy=false) {
   const input = form.elements.css;
   const update = () => {
     const error = window.mnjsRoleCss.apply(form.querySelector('.role-bubble-preview'),{customCss:input.value},'preview');
-    form.querySelector('.form-error').textContent = error;
+    form.querySelector('.form-error').textContent = error ? error + '。预览保留上次有效样式。' : '';
     input.setCustomValidity(error);
   };
   input.addEventListener('input',update);
@@ -2094,13 +2149,14 @@ function roleEditor(role = {}) {
             <label>用户气泡色<input type="color" name="roleUserColor" value="${escape(theme.userColor || '#303c2e')}" data-active="${theme.userColor ? '1' : ''}"></label>
             <label>用户文字色<input type="color" name="roleUserTextColor" value="${escape(theme.userTextColor || '#e9ece6')}" data-active="${theme.userTextColor ? '1' : ''}"></label>
           </div>
+          <div class="css-workspace">
           <div class="role-css-editor">
             <div class="role-css-actions">
               <label class="check"><input type="checkbox" name="roleCssEnabled" ${theme.cssEnabled===false?'':'checked'}>启用专属 CSS</label>
               <button type="button" data-action="role-css-example">插入示例</button>
             </div>
             <div class="role-css-source">
-              <select aria-label="从样式库选择" data-css-source><option value="">从样式库选择</option>${cssSourceOptions(false)}</select>
+              <select aria-label="从样式库选择" data-css-source><option value="">预览当前编辑内容</option>${cssSourceOptions(false)}</select>
               <button type="button" data-action="role-css-load">套用副本</button>
             </div>
             <textarea name="roleCss" rows="5" maxlength="${window.mnjsRoleCss.limit}" aria-label="角色对话 CSS" spellcheck="false" autocapitalize="off" placeholder=".assistant { border-radius: 18px; }&#10;.user { color: #ffe4ad; }">${escape(theme.customCss || '')}</textarea>
@@ -2108,6 +2164,7 @@ function roleEditor(role = {}) {
             ${cssHelp()}
           </div>
           ${bubblePreview('role-bubble-preview',role.name || '角色',theme)}
+          </div>
         </fieldset>
       </section>
       <section id="role-step-4" aria-label="声音" hidden>
@@ -2342,11 +2399,20 @@ function updateRoleBubblePreview(form) {
   preview.dataset.assistantBubble = bubbleStyle(theme.assistantBubble || data.general?.assistantBubble);
   preview.dataset.userBubble = bubbleStyle(theme.userBubble || data.general?.userBubble);
   applyRoleThemeVars(preview, theme);
-  const error = window.mnjsRoleCss.apply(preview, window.mnjsRoleCss.resolve(theme,data.general), 'preview');
+  const selected = form.querySelector('[data-css-source]').value;
+  const preset = data.general.cssPresets.find(item=>item.id===selected);
+  const style = preset ? { customCss: preset.css } : window.mnjsRoleCss.resolve(theme,data.general);
+  const error = window.mnjsRoleCss.apply(preview, style, 'preview');
   const status = form.querySelector('.role-css-status');
+  form.querySelector('[data-action="role-css-load"]').disabled = !preset || !!error;
+  if (preset) {
+    status.textContent = error || '正在预览「'+preset.name+'」，点击「套用副本」后才会替换编辑内容。';
+    status.classList.toggle('invalid', !!error);
+    return;
+  }
   const current = data.general.cssPresets.find(p=>p.id===data.general.activeCssId);
   const fallback = current ? '跟随全局样式「'+current.name+'」。' : '使用原有气泡和配色。';
-  status.textContent = error || (!theme.customCss ? fallback :
+  status.textContent = error ? error + '。预览保留上次有效样式。' : (!theme.customCss ? fallback :
     theme.cssEnabled ? '专属 CSS 仅用于当前角色，优先于全局样式。' : '专属 CSS 已停用，代码保留。'+fallback);
   status.classList.toggle('invalid', Boolean(error));
   const ownError = theme.customCss && theme.cssEnabled ? error : '';
@@ -2785,6 +2851,7 @@ const actions = {
     button.querySelector('span').textContent = roleTagToggleLabel();
     try { localStorage.setItem('mnjs-role-tags-collapsed', roleTagsCollapsed ? '1' : '0'); } catch {}
   },
+  'role-page': number => showRolePage(Number(number)),
   'role-tag': tag => {
     if (!tag) selectedRoleTags.clear();
     else if (selectedRoleTags.has(tag)) selectedRoleTags.delete(tag);
@@ -2793,8 +2860,7 @@ const actions = {
       pill.setAttribute('aria-pressed', String(tagPressed(pill.dataset.id)));
     }
     view.querySelector('.tag-toggle').innerHTML = roleTagToggleContent();
-    view.querySelector('#list-results').innerHTML = roleList();
-    view.querySelector('.page-content').scrollTop = 0;
+    showRolePage(1);
   },
   'tools-toggle': () => setChatTools(view.querySelector('#chat-tools').hidden),
   'instruction-toggle': (_id, button) => { setChatTools(false); setInstructionMenu(button.getAttribute('aria-expanded') !== 'true'); },
@@ -2864,6 +2930,7 @@ const actions = {
       form.elements.roleAssistantBubble.value = '';
       form.elements.roleUserBubble.value = '';
       if (form.elements.roleCss.value.trim()) form.elements.roleCssEnabled.checked = false;
+      form.querySelector('[data-css-source]').value = '';
     }
     updateRoleBubblePreview(form);
   },
@@ -2871,6 +2938,7 @@ const actions = {
     const form = button.form;
     const preset = data.general.cssPresets.find(p=>p.id===form.querySelector('[data-css-source]').value);
     if (!preset) return flash('请先选择样式');
+    form.querySelector('[data-css-source]').value = '';
     form.elements.roleCss.value = preset.css;
     form.elements.roleCssEnabled.checked = true;
     updateRoleBubblePreview(form);
@@ -2878,6 +2946,7 @@ const actions = {
   },
   'role-css-example': (_id, button) => {
     const form = button.form;
+    form.querySelector('[data-css-source]').value = '';
     const input = form.elements.roleCss;
     const text = (input.value.trim() ? input.value.trim()+'\n\n' : '')+window.mnjsRoleCss.example;
     if (text.length > input.maxLength) return flash('剩余空间不足，示例未插入');
@@ -3143,6 +3212,11 @@ editor.addEventListener('close', () => {
 
 function handleEditorThemeEvent(event) {
   const { name, form, files, checked } = event.target;
+  if (event.target.hasAttribute('data-css-source')) {
+    updateRoleBubblePreview(form);
+    return;
+  }
+  if (name === 'roleCss' || name === 'roleCssEnabled') form.querySelector('[data-css-source]').value = '';
   if (event.type === 'change' && form?.dataset.form === 'role') {
     if (['cover', 'background'].includes(name) && files?.length) {
       selectRoleImage(form, name, { upload: true });
@@ -3335,6 +3409,7 @@ view.addEventListener('change', async event => {
 });
 
 view.addEventListener('input', event => {
+  if (event.target.id === 'css-choice') return selectCssPreview(event.target.value);
   if (event.target.id === 'plaza-search') return filterPlaza();
   if (event.target.id === 'bgm-volume') {
     bgmVolume = Math.max(0, Math.min(1, Number(event.target.value) / 100));
@@ -3364,8 +3439,9 @@ view.addEventListener('input', event => {
     const filter = listFilters[page];
     filter.query = view.querySelector('#list-query').value;
     filter.favorites = view.querySelector('#list-favorites').checked;
+    if (page === 'roles') return showRolePage(1);
     const sessions = page === 'role' ? data.sessions.filter(session => session.character?.id === roleId) : data.sessions;
-    view.querySelector('#list-results').innerHTML = page === 'roles' ? roleList() : sessionList(sessions);
+    view.querySelector('#list-results').innerHTML = sessionList(sessions);
     if (page !== 'role') view.querySelector('.page-content').scrollTop = 0;
     return;
   }
@@ -3441,6 +3517,11 @@ view.addEventListener('keydown', event => {
 });
 
 view.addEventListener('submit', async event => {
+  if (event.target.matches('.role-page-jump')) {
+    event.preventDefault();
+    showRolePage(event.target.elements.pageNumber.valueAsNumber);
+    return;
+  }
   if (event.target.id !== 'composer') return;
   event.preventDefault();
   const id = event.target.dataset.id;

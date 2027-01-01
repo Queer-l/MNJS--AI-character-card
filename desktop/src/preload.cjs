@@ -5,6 +5,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const actions = [
+  'pixelTactics',
   'saveTown', 'townActivity', 'townDining', 'townPublicContext', 'tradeTown', 'townMarket', 'giftTown', 'castTown', 'reelTown', 'townFarm', 'deleteTown', 'townDecision', 'townPlot', 'cancelTown',
   'saveArtProfile', 'useArtProfile', 'removeArtProfile', 'drawImage', 'cancelImage', 'artAction', 'improveArtPrompt',
   'load', 'endpoint', 'saveProfile', 'activateProfile', 'deleteProfile', 'testProfile',
